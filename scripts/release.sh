@@ -169,7 +169,9 @@ if [[ "$DRY_RUN" == 1 ]]; then
 fi
 
 log "Pushing $BRANCH and $TAG to $REMOTE"
-git push "$REMOTE" "$BRANCH" "$TAG"
+# gh is the git credential helper; GH_TOKEN makes it use the release account
+# rather than whichever gh account happens to be active.
+GH_TOKEN="$GH_TOKEN_VALUE" git push "$REMOTE" "$BRANCH" "$TAG"
 log "Creating the GitHub release"
 GH_TOKEN="$GH_TOKEN_VALUE" gh release create "$TAG" "$ZIP" "$APPCAST" \
     --repo "$REPO" --title "Clacktile $VERSION" --notes "$NOTES"
