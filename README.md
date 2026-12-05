@@ -72,9 +72,9 @@ Click the keyboard icon in the menu bar:
   tap both stop, so Keyclack uses no CPU.
 - **Volume**: drag to change it live. When you let go, it plays one test
   keystroke.
-- **Switches**: the built-in switch profiles. Each one shows its type (Linear,
-  Tactile, Clicky, Topre or Vintage), and hovering shows a description. Choosing a
-  profile plays a three-key preview.
+- **Switches**: the eight built-in sounds. Each one shows its switch type
+  (Linear, Tactile, Clicky or Silent), and hovering shows a description.
+  Choosing one plays a three-key preview.
 - **Custom Packs**: your own packs (see below), plus *Open Packs Folder…*,
   *Reload Packs* and *How to Add Packs…*.
 - **Sound**: stereo width (Off / Narrow / Wide / Full; keys are panned by
@@ -88,25 +88,29 @@ Click the keyboard icon in the menu bar:
 
 ### Built-in switches
 
-The sounds are synthesised from physical models of each switch type (housing,
-spring, stem and keycap), not taken from recordings. So they are free to ship,
-and every key press is slightly different. The menu's **Switches** section
-lists every profile; hover over one to see its description.
+The sounds are synthesised from physical models (keycap, stem, housing,
+case), not taken from recordings. So they are free to ship, and every key
+press is slightly different. There are eight sound characters, each tuned by
+measuring real keyboards recorded by the same typist with the same microphone
+(spectral balance, attack, decay and relative loudness) and matching the
+synth to them. The menu's **Switches** section lists them in this order;
+hover over one to see its description.
 
-| Profile | Type | Character |
-|---------|------|-----------|
-| Cream (default) | Linear | Self-lubricating POM linear: deep, smooth, marbly thock |
-| Red | Linear | Light linear with ABS caps: quick, bright, a little clacky |
-| Black | Linear | Heavy linear: deeper bottom-out, firm upstroke, a hint of spring |
-| Brown | Tactile | Gentle bump: soft scratch, then a mid-toned bottom-out |
-| Holy Panda | Tactile | Big, sharp bump with a bassy, punchy bottom-out |
-| Blue | Clicky | Click jacket: two-part click down, softer click on release |
-| Box Jade | Clicky | Click bar: one crisp, loud snap down and up |
-| Topre | Topre | Electro-capacitive rubber dome: muted, cushioned, deep thock |
-| Typewriter | Vintage | Manual typewriter: lever thunk and a metallic slug strike |
+| Sound | Type | Character |
+|-------|------|-----------|
+| Creamy (default) | Linear | Smooth lubed linear: muted, warm and soft, short buttery decay |
+| Thocky | Linear | Deep, low thock: lubed linears, PBT caps, foamed case |
+| Clacky | Linear | Bright, sharp clack: ABS caps on an unlubed linear in a metal case |
+| Clicky | Clicky | Click jacket: crisp click on the way down, a softer one on release |
+| Poppy | Tactile | Punchy, pitched pop with a snappy top-out on release |
+| Marbly | Linear | Clean and glassy, like marbles clacking: a clear ring over a deep base |
+| Silent | Silent | Dampened silent switch: a soft, muffled thud, about 10 dB quieter on purpose |
+| Plastic-y | Linear | Hollow plastic case with ABS caps: tinny, ringy, a little rattly |
 
-Every profile is rendered at the output device's sample rate in about
-6–13 ms (48 kHz) and takes about 0.9 MB (Typewriter 1.1 MB).
+The others are loudness-matched to within about 3.5 dB of each other, keeping
+the recordings' order (Clicky loudest, Poppy quietest), so switching sounds
+does not jump in volume. Each one is rendered at the output device's sample rate in
+about 5–8 ms (48 kHz) and takes about 0.9 MB.
 
 ### Custom sound packs
 
