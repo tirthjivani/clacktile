@@ -10,7 +10,10 @@
 // rendering a typing run of the synth and measuring it the same way. The
 // reference was a phone recording with room sound, so its noise floor and
 // low-frequency background were subtracted before measuring and are not
-// copied here. Nothing from the recording is embedded.
+// copied here. Nothing from the recording is embedded. Creamy was later
+// retuned against clean per-key samples of a NovelKeys Cream switch (the
+// sound the user preferred), measured the same way per key and direction;
+// those samples are not embedded either.
 //
 // Reading guide for the numbers (see SwitchProfile.swift for the model):
 //   Mode(freq Hz, T60 ms, relative amp)
@@ -71,30 +74,63 @@ public enum BuiltInProfiles {
 
     // MARK: - Creamy
 
-    /// Smooth lubed linear (HMX Latte style) in a dense case: soft contact,
-    /// warm 300-800 Hz shell, little above 5 kHz, short smooth decay.
-    private static let creamyBody: [M] = [
-        M(160, 12, 0.45), M(300, 10, 0.06), M(480, 12, 0.24), M(660, 11, 0.27),
-        M(1000, 10, 0.30), M(1200, 9, 0.32), M(1450, 9, 0.60), M(2000, 8, 1.00),
-        M(2700, 6, 0.55), M(3500, 4, 0.30), M(4600, 3, 0.08), M(6400, 2, 0.30),
-        M(8500, 1.5, 0.70),
+    /// NovelKeys Cream (self-lubricating POM linear), tuned against clean
+    /// per-key studio samples of that switch rather than the phone comparison
+    /// the other presets use. Measured per stroke: the energy peaks at
+    /// 2-3 kHz with almost nothing below 700 Hz (centroid ~2.3 kHz), -20 dB
+    /// ~6 ms after the peak, then a quiet, dense ring of the plate and case
+    /// (-35..-45 dB, mostly 1.5 and 2.5 kHz) that is still above -40 dB ~40 ms
+    /// in. The key-up is ~8.5 dB below the key-down, a little darker, rises
+    /// over ~3 ms (the stem leaving the bottom housing) and rings longer.
+    /// Space and Enter are ~25% lower in pitch at the same energy.
+    ///
+    /// Three parts per stroke: the keycap and plate (follow key size), the
+    /// switch housing itself (the same 2.7 kHz knock on every key, so it stays
+    /// put on Space while the keycap drops) and the low-level ring, made of
+    /// band-limited noise plus wide modes so it is dense rather than a pitched
+    /// ping.
+    private static let creamCap: [M] = [
+        M(1520, 13, 0.95), M(2040, 13, 0.60), M(2680, 12, 0.25),
+    ]
+    private static let creamSwitch: [M] = [
+        M(1220, 24, 0.16), M(2680, 14, 1.00), M(4200, 5, 0.50), M(5130, 4, 0.70), M(6450, 3, 0.22),
+        M(11500, 1.5, 0.05),
+    ]
+    private static let creamRing: [M] = [
+        M(420, 110, 0.15), M(720, 110, 0.30), M(1530, 100, 1.00), M(2550, 90, 0.80),
+    ]
+    private static let creamUpCap: [M] = [
+        M(690, 26, 0.07), M(1185, 30, 0.42), M(1550, 26, 0.45), M(2660, 22, 1.00),
+    ]
+    private static let creamUpSwitch: [M] = [
+        M(2660, 12, 1.00), M(4300, 5, 0.25), M(5130, 4, 0.30), M(6600, 3, 0.15),
+    ]
+    private static let creamUpRing: [M] = [
+        M(440, 110, 0.15), M(660, 110, 0.30), M(1140, 100, 0.70), M(2480, 90, 1.00),
     ]
     static let creamy = SwitchProfile(
         id: "creamy", name: "Creamy", kind: "Linear",
-        blurb: "Smooth lubed linear - muted, warm and soft, with a short, buttery decay.",
+        blurb: "Smooth lubed linear - a soft, rounded clack with a short, airy ring.",
         down: [
-            E(0.0, 0.05, noise(1200, 5000, attack: 0.08, decay: 0.3)),
-            E(3.5, 1.00, impact(creamyBody, pulse: 0.22, noise: 0.35, noiseDecay: 0.6), main: true),
-            E(3.5, 0.18, noise(700, 4000, attack: 0.1, decay: 0.8, body: true)),
+            E(0.0, 0.85, impact(creamCap, pulse: 0.30, noise: 0.30, noiseDecay: 0.6), main: true),
+            E(0.0, 1.00, impact(creamSwitch, pulse: 0.26, noise: 0.30, noiseDecay: 0.5, body: false)),
+            E(0.0, 0.045, impact(creamRing, pulse: 0.30, body: false)),
+            E(0.0, 0.065, noise(900, 3500, attack: 3, decay: 35)),
         ],
         up: [
-            E(0.0, 0.06, noise(1200, 5000, attack: 0.05, decay: 0.3)),
-            E(0.5, 1.00, impact(shifted(creamyBody, freq: 1.15, decay: 0.6), pulse: 0.18,
-                                noise: 0.25, noiseDecay: 0.5), main: true),
+            // the stem sliding off the bottom housing, then the top-out
+            E(0.0, 0.06, noise(1200, 4000, attack: 1.5, decay: 1.2)),
+            E(2.8, 1.00, impact(creamUpCap, pulse: 0.30, noise: 0.25, noiseDecay: 0.6), main: true),
+            E(2.8, 0.45, impact(creamUpSwitch, pulse: 0.26, noise: 0.20, noiseDecay: 0.5, body: false)),
+            E(2.8, 0.035, impact(creamUpRing, pulse: 0.30, body: false)),
+            E(2.8, 0.050, noise(800, 3200, attack: 3, decay: 35)),
         ],
-        upLevel: 0.30, stabRattle: 0.15, lowpassHz: 9000, reflectionGain: 0.08,
-        downLengthMs: 130, upLengthMs: 100, seed: 0xC2EA_0101,
-        loudnessDB: -2.5)
+        upLevel: 0.34, stabRattle: 0.06, lowpassHz: 12000, reflectionGain: 0,
+        downLengthMs: 120, upLengthMs: 90, seed: 0xC2EA_0101,
+        // The low crest factor lets this preset reach its loudness target
+        // where the peakier ones are held back by the limiter; -6.2 dB keeps
+        // it at the same SynthLoudness as before the retune (0.078).
+        loudnessDB: -6.2, highpassHz: 400)
 
     // MARK: - Thocky
 

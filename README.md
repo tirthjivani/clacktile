@@ -8,7 +8,7 @@ whole design:
   feels like the keyboard itself.
 - **Flat memory.** Once a sound loads, memory stays the same however long or
   fast you type.
-- **Simple.** A short menu: on/off, volume, eight sounds, your own packs.
+- **Simple.** A short menu: on/off, volume, nine sounds, three feature toggles, your own packs.
 
 It is AppKit only (no SwiftUI, Combine or WebKit), with a real-time C mixer at
 its core. It needs macOS 13 or later and is built and tested on Apple Silicon.
@@ -97,12 +97,18 @@ Click the keyboard icon in the menu bar. The menu has only what you need:
 - **Volume**: drag to change it live. When you let go, it plays one test
   keystroke.
 - **The sounds** (Creamy, Thocky, Clacky, Clicky, Poppy, Marbly, Silent,
-  Plastic-y): pick one and it plays a short three-key preview. Hover over a
-  sound for a one-line description.
+  Plastic-y, Typewriter), each with a colour swatch: pick one and it plays a
+  short three-key preview. Hover over a sound for a one-line description.
+  Typewriter is made from a real recording of a 1940 Erika 5 (credits in
+  `Resources/Sounds/typewriter/CREDITS.md` and the About panel).
 - **Custom Sounds**: your own packs, plus *Open Sounds Folder…*. Drop
   Mechvibes packs or folders of WAV files into that folder; the list
   refreshes the next time you open the submenu. Picking the active pack again
   reloads it from disk.
+- **Spatial Audio**, **Key-Up Sounds**, **Randomize Pitch**: on by default.
+  Spatial Audio places each key left-to-right by its position on the
+  keyboard; Key-Up Sounds adds the release sound; Randomize Pitch varies every
+  press slightly. Toggling one plays a short preview.
 - **Launch at Login**: uses `SMAppService`. If macOS asks for approval, the
   menu takes you to Login Items settings.
 - **Check for Updates…**: see [Updates](#updates).
@@ -113,7 +119,7 @@ Two items only appear when they matter: **Grant Input Monitoring…** (and
 and a **Bluetooth output adds ~150 ms delay** note while the sound goes to a
 Bluetooth device.
 
-Everything else (stereo width, pitch and volume variation, key-up sounds,
+Everything else (how wide the stereo is, how much pitch and volume vary,
 key-repeat clicks, the audio buffer) is tuned once and built in. Power users
 can still change it, see [Hidden settings](#hidden-settings).
 
@@ -179,7 +185,7 @@ hover over one to see its description.
 
 | Sound | Type | Character |
 |-------|------|-----------|
-| Creamy (default) | Linear | Smooth lubed linear: muted, warm and soft, short buttery decay |
+| Creamy (default) | Linear | Smooth lubed linear: a soft, rounded clack with a short, airy ring |
 | Thocky | Linear | Deep, low thock: lubed linears, PBT caps, foamed case |
 | Clacky | Linear | Bright, sharp clack: ABS caps on an unlubed linear in a metal case |
 | Clicky | Clicky | Click jacket: crisp click on the way down, a softer one on release |

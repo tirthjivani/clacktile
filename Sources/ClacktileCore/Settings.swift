@@ -42,6 +42,8 @@ public final class Settings {
         public static let volumeVariation = "voicing.volumeVariation"
         public static let keyUpSounds = "voicing.keyUpSounds"
         public static let playOnRepeat = "playOnRepeat"
+        public static let spatialAudio = "spatialAudio"
+        public static let randomizePitch = "randomizePitch"
         public static let bufferFrames = "bufferFrames"
         static let requestedInputPermission = "inputPermission.requested"
         static let schemaVersion = "settingsVersion"
@@ -62,6 +64,8 @@ public final class Settings {
             Key.volumeVariation: Self.defaultVolumeVariation,
             Key.keyUpSounds: Self.defaultKeyUpSounds,
             Key.playOnRepeat: Self.defaultPlayOnRepeat,
+            Key.spatialAudio: true,
+            Key.randomizePitch: true,
             Key.bufferFrames: Int(Self.defaultBufferFrames),
             Key.requestedInputPermission: false,
         ])
@@ -121,13 +125,34 @@ public final class Settings {
         set { defaults.set(Self.clamp01(newValue), forKey: Key.volume) }
     }
 
+    // MARK: Feature toggles (menu)
+
+    /// Keys placed in stereo by their position on the keyboard.
+    public var spatialAudio: Bool {
+        get { defaults.bool(forKey: Key.spatialAudio) }
+        set { defaults.set(newValue, forKey: Key.spatialAudio) }
+    }
+
+    /// Small random pitch change on every press.
+    public var randomizePitch: Bool {
+        get { defaults.bool(forKey: Key.randomizePitch) }
+        set { defaults.set(newValue, forKey: Key.randomizePitch) }
+    }
+
+    /// Separate release sound when a key comes back up.
+    public var keyUpSounds: Bool {
+        get { defaults.bool(forKey: Key.keyUpSounds) }
+        set { defaults.set(newValue, forKey: Key.keyUpSounds) }
+    }
+
     // MARK: Hidden settings (defaults write only, read at launch)
 
-    /// Per-keystroke variation. Tuned defaults; hidden overrides per field.
+    /// Per-keystroke variation: the menu toggles switch each feature on/off;
+    /// the amounts are tuned defaults with hidden per-field overrides.
     public var voicing: Voicing {
         var v = Voicing()
-        v.stereoWidth = Self.clamp01(defaults.float(forKey: Key.stereoWidth))
-        v.pitchVariation = Self.clamp01(defaults.float(forKey: Key.pitchVariation))
+        v.stereoWidth = spatialAudio ? Self.clamp01(defaults.float(forKey: Key.stereoWidth)) : 0
+        v.pitchVariation = randomizePitch ? Self.clamp01(defaults.float(forKey: Key.pitchVariation)) : 0
         v.volumeVariation = Self.clamp01(defaults.float(forKey: Key.volumeVariation))
         v.keyUpSounds = defaults.bool(forKey: Key.keyUpSounds)
         return v

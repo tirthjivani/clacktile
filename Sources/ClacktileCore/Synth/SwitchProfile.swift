@@ -154,12 +154,17 @@ public struct SwitchProfile: Sendable, Identifiable {
     /// loudness ordering of the reference recordings, and Silent sits well
     /// below the rest on purpose.
     public var loudnessDB: Double
+    /// Low cut of the finished sound: 2-pole high-pass, Hz. 40 only removes
+    /// DC and rumble; a higher value gives the close, desk-free balance of a
+    /// studio recording of the switch, where the low end comes only from the
+    /// modes' own skirts and is cut steeply below the keycap's lowest ring.
+    public var highpassHz: Double
 
     public init(id: String, name: String, kind: String, blurb: String,
                 down: [Event], up: [Event], upLevel: Double, stabRattle: Double,
                 lowpassHz: Double, reflectionGain: Double,
                 downLengthMs: Double, upLengthMs: Double, seed: UInt64,
-                caseModes: [Mode] = [], loudnessDB: Double = 0) {
+                caseModes: [Mode] = [], loudnessDB: Double = 0, highpassHz: Double = 40) {
         self.id = id
         self.name = name
         self.kind = kind
@@ -175,5 +180,6 @@ public struct SwitchProfile: Sendable, Identifiable {
         self.seed = seed
         self.caseModes = caseModes
         self.loudnessDB = loudnessDB
+        self.highpassHz = highpassHz
     }
 }

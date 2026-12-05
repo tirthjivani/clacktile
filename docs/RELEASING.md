@@ -201,3 +201,27 @@ than URLSession: measured on macOS 27, the first URLSession request costs a
 process about 0.8 MB that is never returned, and every new session leaves
 ~25 KB more behind, while a child process leaves Clacktile's footprint exactly
 where it was (`clacktile-bench --update-test` checks this).
+
+## Beta releases
+
+```sh
+scripts/release.sh 1.0.1 --beta --notes "What to test."   # -> v1.0.1-beta.1, GitHub pre-release
+scripts/release.sh 1.0.1 --beta --notes "Fixes."          # -> v1.0.1-beta.2 (needs new commits: build numbers must grow)
+scripts/release.sh 1.0.1 --notes "Final."                 # -> v1.0.1 stable
+```
+
+- Betas are GitHub **pre-releases**. `releases/latest` (the stable feed every
+  copy checks by default) skips pre-releases, so stable users never see them.
+- Every release, beta or stable, also uploads its `appcast.json` to the
+  `beta-channel` pre-release. Copies on the beta channel read that feed, so
+  they get each beta and then the final release.
+- Join / leave the beta channel on a Mac:
+
+  ```sh
+  defaults write dev.clacktile.Clacktile BetaUpdates -bool YES   # join
+  defaults delete dev.clacktile.Clacktile BetaUpdates            # leave
+  ```
+
+  Clacktile 1.0.0 predates the BetaUpdates key; point it at the beta feed with
+  `defaults write dev.clacktile.Clacktile UpdateFeedURL https://github.com/tirthjivani/clacktile/releases/download/beta-channel/appcast.json`
+  and delete that override once it has updated.

@@ -42,6 +42,9 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     private var loadErrorItem: NSMenuItem!
     private var engineErrorItem: NSMenuItem!
     private var enabledItem: NSMenuItem!
+    private var spatialItem: NSMenuItem!
+    private var keyUpItem: NSMenuItem!
+    private var pitchItem: NSMenuItem!
     private var volumeView: VolumeSliderView!
     private var bluetoothItem: NSMenuItem!
     private var presetItems: [NSMenuItem] = []
@@ -137,6 +140,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         for profile in BuiltInProfiles.all {
             let item = actionItem(profile.name, #selector(selectSource(_:)))
             item.toolTip = profile.blurb
+            item.image = swatch(for: profile.id)
             item.representedObject = SoundSource.builtIn(profile.id).storageKey
             presetItems.append(item)
             menu.addItem(item)
@@ -145,6 +149,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         for sound in BundledSounds.available {
             let item = actionItem(sound.name, #selector(selectSource(_:)))
             item.toolTip = sound.blurb
+            item.image = swatch(for: sound.id)
             item.representedObject = SoundSource.builtIn(sound.id).storageKey
             presetItems.append(item)
             menu.addItem(item)
@@ -160,6 +165,17 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         customItem = NSMenuItem(title: "Custom Sounds", action: nil, keyEquivalent: "")
         customItem.submenu = customMenu
         menu.addItem(customItem)
+
+        menu.addItem(.separator())
+        spatialItem = actionItem("Spatial Audio", #selector(toggleSpatial))
+        spatialItem.toolTip = "Place each key left-to-right in stereo by where it sits on the keyboard."
+        menu.addItem(spatialItem)
+        keyUpItem = actionItem("Key-Up Sounds", #selector(toggleKeyUp))
+        keyUpItem.toolTip = "Play a release sound when a key comes back up, like a real switch."
+        menu.addItem(keyUpItem)
+        pitchItem = actionItem("Randomize Pitch", #selector(togglePitch))
+        pitchItem.toolTip = "Vary every press slightly so repeated keys never sound identical."
+        menu.addItem(pitchItem)
 
         menu.addItem(.separator())
         loginItem = actionItem("Launch at Login", #selector(toggleLaunchAtLogin))
@@ -216,6 +232,9 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         setInfo(engineErrorItem, app.engineErrorMessage)
 
         enabledItem.state = app.isEnabled ? .on : .off
+        spatialItem.state = app.settings.spatialAudio ? .on : .off
+        keyUpItem.state = app.settings.keyUpSounds ? .on : .off
+        pitchItem.state = app.settings.randomizePitch ? .on : .off
         volumeView.value = app.settings.volume
         bluetoothItem.isHidden = !app.engine.latencyReport().isBluetooth
 
@@ -308,6 +327,21 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         app.setEnabled(!app.isEnabled)
     }
 
+    @objc private func toggleSpatial() {
+        app.settings.spatialAudio.toggle()
+        app.voicingChanged()
+    }
+
+    @objc private func toggleKeyUp() {
+        app.settings.keyUpSounds.toggle()
+        app.voicingChanged()
+    }
+
+    @objc private func togglePitch() {
+        app.settings.randomizePitch.toggle()
+        app.voicingChanged()
+    }
+
     @objc private func selectSource(_ sender: NSMenuItem) {
         guard let key = sender.representedObject as? String,
               let source = SoundSource(storageKey: key) else { return }
@@ -373,6 +407,34 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         let limit = 72
         item.title = message.count > limit ? String(message.prefix(limit - 1)) + "…" : message
         item.toolTip = message
+    }
+
+    /// Small rounded colour swatch identifying each sound (drawn once at
+    /// menu build; ~1 KB each).
+    private func swatch(for id: String) -> NSImage {
+        let colors: [String: NSColor] = [
+            "creamy": NSColor(srgbRed: 0.96, green: 0.84, blue: 0.66, alpha: 1),
+            "thocky": NSColor(srgbRed: 0.42, green: 0.30, blue: 0.24, alpha: 1),
+            "clacky": NSColor(srgbRed: 0.95, green: 0.33, blue: 0.33, alpha: 1),
+            "clicky": NSColor(srgbRed: 0.27, green: 0.52, blue: 0.96, alpha: 1),
+            "poppy": NSColor(srgbRed: 0.98, green: 0.58, blue: 0.20, alpha: 1),
+            "marbly": NSColor(srgbRed: 0.62, green: 0.74, blue: 0.86, alpha: 1),
+            "silent": NSColor(srgbRed: 0.60, green: 0.60, blue: 0.63, alpha: 1),
+            "plasticy": NSColor(srgbRed: 0.72, green: 0.48, blue: 0.92, alpha: 1),
+            "typewriter": NSColor(srgbRed: 0.20, green: 0.22, blue: 0.24, alpha: 1),
+        ]
+        let fill = colors[id] ?? .systemGray
+        let image = NSImage(size: NSSize(width: 14, height: 14), flipped: false) { rect in
+            let path = NSBezierPath(roundedRect: rect.insetBy(dx: 1, dy: 1), xRadius: 3.5, yRadius: 3.5)
+            fill.setFill()
+            path.fill()
+            NSColor.black.withAlphaComponent(0.18).setStroke()
+            path.lineWidth = 0.5
+            path.stroke()
+            return true
+        }
+        image.isTemplate = false
+        return image
     }
 
     private func symbol(_ name: String) -> NSImage? {

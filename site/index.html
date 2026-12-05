@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clacktile: mechanical keyboard sounds for your Mac</title>
+<meta name="description" content="Clacktile is a free, native macOS menu-bar app that makes your keyboard sound like a mechanical keyboard as you type. Nine built-in sounds, spatial audio, about 1.3 ms to the audio engine.">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f4f1ea" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#121419" media="(prefers-color-scheme: dark)">
+<link rel="canonical" href="https://tirthjivani.github.io/clacktile/">
+
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Clacktile">
+<meta property="og:title" content="Clacktile: mechanical keyboard sounds for your Mac">
+<meta property="og:description" content="A free, native macOS menu-bar app that makes your keyboard sound like a mechanical one. Try all nine sounds in your browser.">
+<meta property="og:url" content="https://tirthjivani.github.io/clacktile/">
+<meta property="og:image" content="https://tirthjivani.github.io/clacktile/assets/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Clacktile: a cream keycap app icon beside the words Clacktile, mechanical keyboard sounds for your Mac">
+<meta name="twitter:card" content="summary_large_image">
+
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+<link rel="icon" type="image/png" sizes="64x64" href="assets/icons/favicon-64.png">
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="preload" href="assets/sounds/manifest.json" as="fetch" crossorigin>
+<script src="assets/app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="nav">
+  <div class="wrap nav-inner">
+    <a class="brand" href="#top" aria-label="Clacktile home">
+      <img src="assets/icons/favicon-64.png" width="28" height="28" alt="">
+      <span>Clacktile</span>
+    </a>
+    <nav aria-label="Primary">
+      <ul class="nav-links">
+        <li><a href="#try">Try it</a></li>
+        <li><a href="#features">Features</a></li>
+        <li><a href="#faq">FAQ</a></li>
+        <li><a href="https://github.com/tirthjivani/clacktile">GitHub</a></li>
+      </ul>
+    </nav>
+    <a class="btn btn-small" href="https://github.com/tirthjivani/clacktile/releases/latest">Download</a>
+  </div>
+</header>
+
+<main id="main">
+
+<!-- Hero -->
+<section class="hero" id="top">
+  <div class="wrap hero-grid">
+    <div class="hero-copy">
+      <h1 class="wordmark" aria-label="Clacktile">
+        <span class="caps" aria-hidden="true"><span class="cap-l" style="--i:0">C</span><span class="cap-l" style="--i:1">l</span><span class="cap-l" style="--i:2">a</span><span class="cap-l" style="--i:3">c</span><span class="cap-l" style="--i:4">k</span><span class="cap-l" style="--i:5">t</span><span class="cap-l" style="--i:6">i</span><span class="cap-l" style="--i:7">l</span><span class="cap-l" style="--i:8">e</span></span>
+      </h1>
+      <p class="tagline">Make your Mac keyboard sound like a mechanical one, as you type.</p>
+      <p class="lede">A tiny native menu-bar app with nine hand-tuned switch sounds, stereo placement by key, and a real-time audio engine that answers within a millisecond or two.</p>
+      <div class="cta-row">
+        <a class="btn btn-primary" href="https://github.com/tirthjivani/clacktile/releases/latest">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M16.6 12.6c0-2.4 2-3.6 2.1-3.6-1.1-1.7-2.9-1.9-3.5-1.9-1.5-.2-2.9.9-3.7.9-.8 0-1.9-.9-3.2-.8-1.6 0-3.1 1-4 2.4-1.7 3-.4 7.4 1.2 9.8.8 1.2 1.8 2.5 3 2.4 1.2 0 1.7-.8 3.1-.8 1.5 0 1.9.8 3.2.8 1.3 0 2.2-1.2 3-2.4.9-1.4 1.3-2.7 1.3-2.8-.1 0-2.5-1-2.5-4zM14.2 5.4c.7-.8 1.1-1.9 1-3-1 0-2.1.7-2.8 1.5-.6.7-1.2 1.8-1 2.9 1.1.1 2.1-.6 2.8-1.4z"/></svg>
+          Download for macOS
+        </a>
+        <a class="btn btn-ghost" href="https://github.com/tirthjivani/clacktile">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 .5a11.5 11.5 0 0 0-3.6 22.4c.6.1.8-.3.8-.6v-2c-3.2.7-3.9-1.5-3.9-1.5-.5-1.3-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.7-1.6-2.6-.3-5.3-1.3-5.3-5.7 0-1.3.5-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.2 1.2a11 11 0 0 1 5.8 0C17.3 4.8 18.3 5.1 18.3 5.1c.6 1.6.2 2.8.1 3.1.8.8 1.2 1.9 1.2 3.1 0 4.4-2.7 5.4-5.3 5.7.4.4.8 1.1.8 2.2v3.2c0 .3.2.7.8.6A11.5 11.5 0 0 0 12 .5z"/></svg>
+          View on GitHub
+        </a>
+      </div>
+      <p class="fine">Free · macOS 13+ · Apple Silicon</p>
+    </div>
+
+    <figure class="menu-figure" aria-label="Illustration of the Clacktile menu in the macOS menu bar">
+      <div class="menubar" aria-hidden="true">
+        <span class="mb-item mb-icon" title="Clacktile">
+          <svg viewBox="0 0 20 14" width="20" height="14"><rect x="1" y="1" width="18" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M4 5h1.6M7 5h1.6M10 5h1.6M13 5h3M4 8h1.6M7 8h6M14.5 8h1.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+        </span>
+        <span class="mb-item"><svg viewBox="0 0 18 14" width="17" height="13"><path d="M9 12.5 1.3 4.6a10.8 10.8 0 0 1 15.4 0z" fill="currentColor"/></svg></span>
+        <span class="mb-item"><svg viewBox="0 0 26 13" width="24" height="12"><rect x=".7" y=".7" width="21.6" height="11.6" rx="3" fill="none" stroke="currentColor" stroke-opacity=".5" stroke-width="1.2"/><rect x="2.5" y="2.5" width="15" height="8" rx="1.6" fill="currentColor"/><path d="M24 4.5v4" stroke="currentColor" stroke-opacity=".5" stroke-width="1.6" stroke-linecap="round"/></svg></span>
+        <span class="mb-item mb-clock">Sat 9:41</span>
+      </div>
+      <div class="menu" aria-hidden="true">
+        <div class="mi mi-head"><span class="mi-label"><b>Clacktile</b> <span class="menu-status">On · <span data-menu-name>Creamy</span></span></span></div>
+        <div class="sep"></div>
+        <div class="mi"><span class="chk">✓</span><span class="mi-label">Sounds On</span><span class="kbd">⌘E</span></div>
+        <div class="mi mi-vol">
+          <svg viewBox="0 0 16 16" width="14" height="14"><path d="M2 6h2.5L8 3v10L4.5 10H2z" fill="currentColor"/></svg>
+          <span class="vol-track"><span class="vol-fill" data-menu-vol></span><span class="vol-knob" data-menu-knob></span></span>
+          <svg viewBox="0 0 16 16" width="14" height="14"><path d="M1.5 6H4l3.5-3v10L4 10H1.5z" fill="currentColor"/><path d="M10 5.2a4 4 0 0 1 0 5.6M12 3.3a6.6 6.6 0 0 1 0 9.4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+        </div>
+        <div class="sep"></div>
+        <div class="menu-sounds">
+          <div class="mi" data-menu-id="creamy"><span class="chk">✓</span><i class="sw" style="--sw:#f5d6a8"></i><span class="mi-label">Creamy</span></div>
+          <div class="mi" data-menu-id="thocky"><span class="chk">✓</span><i class="sw" style="--sw:#6b4d3d"></i><span class="mi-label">Thocky</span></div>
+          <div class="mi" data-menu-id="clacky"><span class="chk">✓</span><i class="sw" style="--sw:#f25454"></i><span class="mi-label">Clacky</span></div>
+          <div class="mi" data-menu-id="clicky"><span class="chk">✓</span><i class="sw" style="--sw:#4585f5"></i><span class="mi-label">Clicky</span></div>
+          <div class="mi" data-menu-id="poppy"><span class="chk">✓</span><i class="sw" style="--sw:#fa9433"></i><span class="mi-label">Poppy</span></div>
+          <div class="mi" data-menu-id="marbly"><span class="chk">✓</span><i class="sw" style="--sw:#9ebddb"></i><span class="mi-label">Marbly</span></div>
+          <div class="mi" data-menu-id="silent"><span class="chk">✓</span><i class="sw" style="--sw:#9999a1"></i><span class="mi-label">Silent</span></div>
+          <div class="mi" data-menu-id="plasticy"><span class="chk">✓</span><i class="sw" style="--sw:#b87aeb"></i><span class="mi-label">Plastic-y</span></div>
+          <div class="mi" data-menu-id="typewriter"><span class="chk">✓</span><i class="sw" style="--sw:#33383d"></i><span class="mi-label">Typewriter</span></div>
+        </div>
+        <div class="mi"><span class="chk"></span><span class="mi-label">Custom Sounds</span><span class="kbd">▸</span></div>
+        <div class="sep"></div>
+        <div class="mi"><span class="chk">✓</span><span class="mi-label">Spatial Audio</span></div>
+        <div class="mi"><span class="chk">✓</span><span class="mi-label">Key-Up Sounds</span></div>
+        <div class="mi"><span class="chk">✓</span><span class="mi-label">Randomize Pitch</span></div>
+        <div class="sep"></div>
+        <div class="mi"><span class="chk"></span><span class="mi-label">Launch at Login</span></div>
+        <div class="mi"><span class="chk"></span><span class="mi-label">Check for Updates…</span></div>
+        <div class="sep"></div>
+        <div class="mi"><span class="chk"></span><span class="mi-label">Quit Clacktile</span><span class="kbd">⌘Q</span></div>
+      </div>
+      <figcaption class="sr-only">The menu shows: Clacktile, On, Creamy. Sounds On, a volume slider, the nine sounds with Creamy selected, Custom Sounds, Spatial Audio, Key-Up Sounds and Randomize Pitch turned on, Launch at Login, Check for Updates, and Quit.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<!-- Demo -->
+<section class="demo" id="try" aria-labelledby="try-title">
+  <div class="wrap">
+    <div class="section-head">
+      <p class="eyebrow">Try it here</p>
+      <h2 id="try-title">Pick a switch. Start typing.</h2>
+      <p class="section-sub">These are the app's own sounds, rendered from the same synthesiser and played with the same rules: placed in stereo by key, a little pitch and level variation on every press, and a separate release sound when the key comes up.</p>
+    </div>
+
+    <div class="sounds" role="radiogroup" aria-label="Sound">
+      <div class="sound" data-id="creamy" style="--sw:#f5d6a8">
+        <button type="button" class="pick" role="radio" aria-labelledby="n-creamy" aria-describedby="d-creamy" aria-checked="true">
+          <i class="sw" aria-hidden="true"></i>
+          <span class="s-name" id="n-creamy">Creamy <span class="s-default" aria-hidden="true">Default</span></span>
+          <span class="s-kind">Linear</span>
+          <span class="s-desc" id="d-creamy">A soft, rounded clack with a short, airy ring.</span>
+        </button>
+        <button type="button" class="play" aria-label="Play a Creamy typing clip"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="i-play" d="M5 3.2v9.6L12.6 8z"/><path class="i-stop" d="M4.5 4.5h7v7h-7z"/></svg></button>
+      </div>
+      <div class="sound" data-id="thocky" style="--sw:#6b4d3d">
+        <button type="button" class="pick" role="radio" aria-labelledby="n-thocky" aria-describedby="d-thocky" aria-checked="false">
+          <i class="sw" aria-hidden="true"></i>
+          <span class="s-name" id="n-thocky">Thocky</span>
+          <span class="s-kind">Linear</span>
+          <span class="s-desc" id="d-thocky">Deep and low, like lubed linears in a foamed case.</span>
+        </button>
+        <button type="button" class="play" aria-label="Play a Thocky typing clip"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="i-play" d="M5 3.2v9.6L12.6 8z"/><path class="i-stop" d="M4.5 4.5h7v7h-7z"/></svg></button>
+      </div>
+      <div class="sound" data-id="clacky" style="--sw:#f25454">
+        <button type="button" class="pick" role="radio" aria-labelledby="n-clacky" aria-describedby="d-clacky" aria-checked="false">
+          <i class="sw" aria-hidden="true"></i>
+          <span class="s-name" id="n-clacky">Clacky</span>
+          <span class="s-kind">Linear</span>
+          <span class="s-desc" id="d-clacky">Bright and sharp: hard caps over a metal case.</span>
+        </button>
+        <button type="button" class="play" aria-label="Play a Clacky typing clip"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="i-play" d="M5 3.2v9.6L12.6 8z"/><path class="i-stop" d="M4.5 4.5h7v7h-7z"/></svg></button>
+      </div>
+      <div class="sound" data-id="clicky" style="--sw:#4585f5">
+        <button type="button" class="pick" role="radio" aria-labelledby="n-clicky" aria-describedby="d-clicky" aria-checked="false">
+          <i class="sw" aria-hidden="true"></i>
+          <span class="s-name" id="n-clicky">Clicky</span>
+          <span class="s-kind">Clicky</span>
+          <span class="s-desc" id="d-clicky">A crisp click on the way down, a softer one on release.</span>
+        </button>
+        <button type="button" class="play" aria-label="Play a Clicky typing clip"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="i-play" d="M5 3.2v9.6L12.6 8z"/><path class="i-stop" d="M4.5 4.5h7v7h-7z"/></svg></button>
+      </div>
+      <div class="sound" data-id="poppy" style="--sw:#fa9433">
+        <button type="button" class="pick" role="radio" aria-labelledby="n-poppy" aria-describedby="d-poppy" aria-checked="false">
+          <i class="sw" aria-hidden="true"></i>
+          <span class="s-name" id="n-poppy">Poppy</span>
+          <span class="s-kind">Tactile</span>
+          <span class="s-desc" id="d-poppy">Punchy and pitched, with a snappy top-out on release.</span>
+        </button>
+        <button type="button" class="play" aria-label="Play a Poppy typing clip"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="i-play" d="M5 3.2v9.6L12.6 8z"/><path class="i-stop" d="M4.5 4.5h7v7h-7z"/></svg></button>
+      </div>
+      <div class="sound" data-id="marbly" style="--sw:#9ebddb">
+        <button type="button" class="pick" role="radio" aria-labelledby="n-marbly" aria-describedby="d-marbly" aria-checked="false">
+          <i class="sw" aria-hidden="true"></i>
+          <span class="s-name" id="n-marbly">Marbly</span>
+          <span class="s-kind">Linear</span>
+          <span class="s-desc" id="d-marbly">Clean and glassy: a clear ring over a deep base.</span>
+        </button>
+        <button type="button" class="play" aria-label="Play a Marbly typing clip"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="i-play" d="M5 3.2v9.6L12.6 8z"/><path class="i-stop" d="M4.5 4.5h7v7h-7z"/></svg></button>
+      </div>
+      <div class="sound" data-id="silent" style="--sw:#9999a1">
+        <button type="button" class="pick" role="radio" aria-labelledby="n-silent" aria-describedby="d-silent" aria-checked="false">
+          <i class="sw" aria-hidden="true"></i>
+          <span class="s-name" id="n-silent">Silent</span>
+          <span class="s-kind">Silent</span>
+          <span class="s-desc" id="d-silent">A soft, muffled thud, about 10 dB quieter on purpose.</span>
+        </button>
+        <button type="button" class="play" aria-label="Play a Silent typing clip"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="i-play" d="M5 3.2v9.6L12.6 8z"/><path class="i-stop" d="M4.5 4.5h7v7h-7z"/></svg></button>
+      </div>
+      <div class="sound" data-id="plasticy" style="--sw:#b87aeb">
+        <button type="button" class="pick" role="radio" aria-labelledby="n-plasticy" aria-describedby="d-plasticy" aria-checked="false">
+          <i class="sw" aria-hidden="true"></i>
+          <span class="s-name" id="n-plasticy">Plastic-y</span>
+          <span class="s-kind">Linear</span>
+          <span class="s-desc" id="d-plasticy">A hollow plastic case: tinny, ringy, a little rattly.</span>
+        </button>
+        <button type="button" class="play" aria-label="Play a Plastic-y typing clip"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="i-play" d="M5 3.2v9.6L12.6 8z"/><path class="i-stop" d="M4.5 4.5h7v7h-7z"/></svg></button>
+      </div>
+      <div class="sound" data-id="typewriter" style="--sw:#33383d">
+        <button type="button" class="pick" role="radio" aria-labelledby="n-typewriter" aria-describedby="d-typewriter" aria-checked="false">
+          <i class="sw" aria-hidden="true"></i>
+          <span class="s-name" id="n-typewriter">Typewriter</span>
+          <span class="s-kind">Recorded</span>
+          <span class="s-desc" id="d-typewriter">A real 1940 typewriter, with the bell and carriage return on Return.</span>
+        </button>
+        <button type="button" class="play" aria-label="Play a Typewriter typing clip"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="i-play" d="M5 3.2v9.6L12.6 8z"/><path class="i-stop" d="M4.5 4.5h7v7h-7z"/></svg></button>
+      </div>
+    </div>
+
+    <div class="pad">
+      <div class="pad-top">
+        <label class="pad-label" for="typebox"><span class="dot" aria-hidden="true"></span><span data-pad-status>Click here and start typing</span></label>
+        <div class="pan" aria-hidden="true" title="Stereo position of the last key">
+          <span>L</span><span class="pan-track"><span class="pan-dot" data-pan></span></span><span>R</span>
+        </div>
+      </div>
+      <textarea id="typebox" class="typebox" rows="3" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="The quick brown fox jumps over the lazy dog…"></textarea>
+      <div class="kb" data-kb aria-hidden="true"></div>
+      <div class="controls">
+        <label class="ctl ctl-vol">
+          <span>Volume</span>
+          <input type="range" min="0" max="100" value="55" data-volume aria-label="Demo volume">
+        </label>
+        <label class="ctl toggle"><input type="checkbox" checked data-opt="spatial"><span class="tg" aria-hidden="true"></span><span>Spatial audio</span></label>
+        <label class="ctl toggle"><input type="checkbox" checked data-opt="keyup"><span class="tg" aria-hidden="true"></span><span>Key-up sounds</span></label>
+        <label class="ctl toggle"><input type="checkbox" checked data-opt="pitch"><span class="tg" aria-hidden="true"></span><span>Randomize pitch</span></label>
+      </div>
+      <p class="pad-note">Headphones show off the stereo placement. A browser adds its own audio delay; the app talks to Core Audio directly and is faster still.</p>
+      <noscript><p class="pad-note">The sound demo needs JavaScript.</p></noscript>
+    </div>
+  </div>
+</section>
+
+<!-- Features -->
+<section class="features" id="features" aria-labelledby="features-title">
+  <div class="wrap">
+    <div class="section-head">
+      <p class="eyebrow">Features</p>
+      <h2 id="features-title">Small app. Serious about sound.</h2>
+    </div>
+    <ul class="feature-grid">
+      <li class="feature">
+        <span class="f-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2 12h2l2-6 3 12 3-15 3 15 3-9 2 3h2"/></svg></span>
+        <h3>High fidelity sound</h3>
+        <p>48 kHz+ samples, synthesised from physical models of switches, plus a real recorded typewriter. Every sound renders at your device's native rate.</p>
+      </li>
+      <li class="feature">
+        <span class="f-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 8.5a5 5 0 0 0 0 7M2.5 6a9 9 0 0 0 0 12M19 8.5a5 5 0 0 1 0 7M21.5 6a9 9 0 0 1 0 12"/><rect x="9" y="9" width="6" height="6" rx="1.5"/></svg></span>
+        <h3>Immersive spatial audio</h3>
+        <p>Each key is placed in stereo by where it sits on the keyboard, so Q comes from the left and P from the right.</p>
+      </li>
+      <li class="feature">
+        <span class="f-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></span>
+        <h3>Instant type feedback</h3>
+        <p>Keystrokes reach the audio engine within one 1.3 ms audio cycle, mixed by a lock-free C mixer on the real-time audio thread.</p>
+      </li>
+      <li class="feature">
+        <span class="f-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 4v13M4.5 13.5 8 17l3.5-3.5M16 20V7M12.5 10.5 16 7l3.5 3.5"/></svg></span>
+        <h3>Up/down keystrokes</h3>
+        <p>Separate press and release sounds, like a real switch bottoming out and springing back.</p>
+      </li>
+      <li class="feature">
+        <span class="f-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 15c2 0 2-6 4-6s2 8 4 8 2-11 4-11 2 7 4 7 1-2 2-2"/></svg></span>
+        <h3>Randomized pitching</h3>
+        <p>Every press varies slightly in pitch and level, so fast typing never sounds like a machine gun.</p>
+      </li>
+      <li class="feature">
+        <span class="f-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="2"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="2"/><path d="M17.25 14v6.5M14 17.25h6.5"/></svg></span>
+        <h3>Customizable switches</h3>
+        <p>Nine built-in sounds (Creamy, Thocky, Clacky, Clicky, Poppy, Marbly, Silent, Plastic-y and Typewriter), plus Mechvibes and WAV sound packs.</p>
+      </li>
+      <li class="feature">
+        <span class="f-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2 5h20"/><rect x="11" y="8" width="10" height="12" rx="2"/><path d="M13.5 12h5M13.5 15h5"/></svg></span>
+        <h3>Menubar application</h3>
+        <p>Lives in the menu bar with no Dock icon, and keeps to a handful of options you can learn in a glance.</p>
+      </li>
+      <li class="feature">
+        <span class="f-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 18a8 8 0 1 1 16 0"/><path d="m12 18 4.5-6"/><circle cx="12" cy="18" r="1.2"/></svg></span>
+        <h3>Blazing fast native app</h3>
+        <p>A ~650 KB native Swift and C binary using ~20 MB of memory that stays flat however much you type, and ~0% CPU when idle.</p>
+      </li>
+    </ul>
+  </div>
+</section>
+
+<!-- FAQ -->
+<section class="faq" id="faq" aria-labelledby="faq-title">
+  <div class="wrap faq-wrap">
+    <div class="section-head">
+      <p class="eyebrow">FAQ</p>
+      <h2 id="faq-title">Questions, answered.</h2>
+    </div>
+    <div class="faq-list">
+      <details>
+        <summary>Why does Clacktile need Input Monitoring?</summary>
+        <div class="answer">
+          <p>To hear your keystrokes. macOS only lets an app see key presses with the Input Monitoring permission. Clacktile uses a listen-only event tap, so it can never change or block what you type, and it only looks at which key went down or up to pick a sound.</p>
+          <p>Nothing you type is recorded, stored or sent anywhere. The only network request Clacktile makes is an update check to GitHub, once a day.</p>
+        </div>
+      </details>
+      <details>
+        <summary>Why is there a delay with Bluetooth headphones?</summary>
+        <div class="answer">
+          <p>Bluetooth audio adds about 100–200 ms on its own, inside the Bluetooth codec, and no app can remove it. Clacktile shows a note in its menu while sound goes to a Bluetooth device. For an instant feel, use the built-in speakers or wired or USB audio.</p>
+        </div>
+      </details>
+      <details>
+        <summary>How do updates work?</summary>
+        <div class="answer">
+          <p>Clacktile checks for a new version once a day, quietly. When one is out, the menu-bar icon gets a small dot and the menu offers <em>Install Update &amp; Relaunch</em>. Nothing installs until you click it, so it never restarts while you are typing.</p>
+          <p>Every update is signed with Clacktile's release key and must match its published size and SHA-256; the new app's code signature is checked too, before anything is replaced.</p>
+        </div>
+      </details>
+      <details>
+        <summary>Can I use my own sounds?</summary>
+        <div class="answer">
+          <p>Yes. Choose <em>Custom Sounds → Open Sounds Folder…</em> and drop in Mechvibes packs or a folder of WAV files; they show up the next time you open the submenu. The pack layout and supported formats are in <a href="https://github.com/tirthjivani/clacktile/blob/main/docs/SOUND_PACKS.md">SOUND_PACKS.md</a>.</p>
+        </div>
+      </details>
+      <details>
+        <summary>Is it really free?</summary>
+        <div class="answer">
+          <p>Yes, and open source. The code, the synthesiser and the release history are all <a href="https://github.com/tirthjivani/clacktile">on GitHub</a>.</p>
+        </div>
+      </details>
+    </div>
+  </div>
+</section>
+
+<section class="closer" aria-labelledby="closer-title">
+  <div class="wrap closer-inner">
+    <h2 id="closer-title">Give your keyboard a voice.</h2>
+    <a class="btn btn-primary" href="https://github.com/tirthjivani/clacktile/releases/latest">Download for macOS</a>
+    <p class="fine">Free · macOS 13+ · Apple Silicon</p>
+  </div>
+</section>
+
+</main>
+
+<footer class="footer">
+  <div class="wrap footer-inner">
+    <div class="footer-brand">
+      <img src="assets/icons/favicon-64.png" width="24" height="24" alt="">
+      <span>Clacktile is open source. <a href="https://github.com/tirthjivani/clacktile">Source on GitHub</a> · <a href="https://github.com/tirthjivani/clacktile/releases">Releases</a></span>
+    </div>
+    <p class="credits">Typewriter recording: “WWS Typewriter” (Erika 5, 1940) by Work With Sounds / Konrad Gutkowski, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, via <a href="https://commons.wikimedia.org/wiki/File:WWS_Typewriter.ogg">Wikimedia Commons</a>. Bell by _stubb, <a href="https://commons.wikimedia.org/wiki/File:406243_stubb_typewriter-ding-near-mono.wav">CC0</a>.</p>
+  </div>
+</footer>
+</body>
+</html>

@@ -453,6 +453,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         playKeys([0x28 /* K */], spacing: 0)
     }
 
+    /// A feature toggle changed: push the new voicing to the engine (it is
+    /// copied under the engine's lock, so the next keystroke uses it).
+    func voicingChanged() {
+        engine.setVoicing(settings.voicing)
+        playKeys([0x00, 0x25, 0x28], spacing: 0.09)   // A, L, K: hear the difference
+    }
+
     func select(_ source: SoundSource) {
         settings.source = source
         if case .builtIn = source, source == activeSource, !isLoading {

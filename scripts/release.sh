@@ -1,7 +1,13 @@
 #!/usr/bin/env bash
 # One-command release: version bump, tag, build, sign, zip, appcast, GitHub.
 #
-# Usage: scripts/release.sh <version> [--notes "What changed"] [--dry-run]
+# Usage: scripts/release.sh <version> [--notes "What changed"] [--beta] [--dry-run]
+#
+#   --beta  publish as a GitHub pre-release tagged v<version>-beta.<n>. Only
+#           copies on the beta channel (defaults write dev.clacktile.Clacktile
+#           BetaUpdates -bool YES) are offered it; /releases/latest, which
+#           everyone else checks, skips pre-releases. Every release (beta or
+#           stable) also refreshes the "beta-channel" feed.
 #
 #   scripts/release.sh 1.0.1 --notes "Faster startup." --dry-run   # rehearse
 #   scripts/release.sh 1.0.1 --notes "Faster startup."             # publish
@@ -40,9 +46,11 @@ die() { printf '\033[1;31merror:\033[0m %s\n' "$*" >&2; exit 1; }
 VERSION=""
 NOTES=""
 DRY_RUN=0
+BETA=0
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --dry-run) DRY_RUN=1; shift ;;
+        --beta) BETA=1; shift ;;
         --notes) [[ $# -ge 2 ]] || die "--notes needs a value"; NOTES="$2"; shift 2 ;;
         --notes=*) NOTES="${1#--notes=}"; shift ;;
         -h|--help) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
@@ -53,7 +61,16 @@ done
 [[ -n "$VERSION" ]] || die "usage: scripts/release.sh <version> [--notes \"…\"] [--dry-run]"
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "version must look like 1.2.3 (got '$VERSION')"
 TAG="v$VERSION"
-[[ -n "$NOTES" ]] || NOTES="Clacktile $VERSION"
+TITLE="Clacktile $VERSION"
+CHANNEL_TAG="beta-channel"
+if [[ "$BETA" == 1 ]]; then
+    git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null \
+        && die "v$VERSION is already released as stable; betas must be for a newer version"
+    N=$(( $(git tag -l "v$VERSION-beta.*" | wc -l) + 1 ))
+    TAG="v$VERSION-beta.$N"
+    TITLE="Clacktile $VERSION (beta $N)"
+fi
+[[ -n "$NOTES" ]] || NOTES="$TITLE"
 
 # 0 if $1 > $2 (dotted numeric versions).
 version_gt() {
@@ -88,6 +105,8 @@ fi
 # allowed once (its tag does not exist yet): the very first release.
 BUMP=1
 if [[ "$VERSION" == "$CURRENT" ]]; then
+    # First release of this version, or another beta / the final release of
+    # a version that already had betas.
     BUMP=0
 else
     version_gt "$VERSION" "$CURRENT" || die "$VERSION is not newer than VERSION ($CURRENT)"
@@ -164,7 +183,8 @@ if [[ "$DRY_RUN" == 1 ]]; then
     log "Dry run complete. A real run would now execute:"
     echo "    git push $REMOTE $BRANCH $TAG"
     echo "    GH_TOKEN=\$(gh auth token -u $GH_USER) gh release create $TAG $ZIP $APPCAST \\"
-    echo "        --repo $REPO --title \"Clacktile $VERSION\" --notes \"$NOTES\""
+    echo "        --repo $REPO --title \"$TITLE\" --notes \"$NOTES\"$([[ $BETA == 1 ]] && echo " --prerelease")"
+    echo "    gh release upload $CHANNEL_TAG $APPCAST --clobber   (beta channel feed)"
     exit 0
 fi
 
@@ -173,6 +193,20 @@ log "Pushing $BRANCH and $TAG to $REMOTE"
 # rather than whichever gh account happens to be active.
 GH_TOKEN="$GH_TOKEN_VALUE" git push "$REMOTE" "$BRANCH" "$TAG"
 log "Creating the GitHub release"
+PRE=(); [[ "$BETA" == 1 ]] && PRE=(--prerelease)
 GH_TOKEN="$GH_TOKEN_VALUE" gh release create "$TAG" "$ZIP" "$APPCAST" \
-    --repo "$REPO" --title "Clacktile $VERSION" --notes "$NOTES"
-log "Released Clacktile $VERSION. Installed copies will see it within a day (or via Check for Updates…)."
+    --repo "$REPO" --title "$TITLE" --notes "$NOTES" "${PRE[@]}"
+
+# The beta channel always offers the newest build, beta or stable.
+log "Updating the beta channel feed ($CHANNEL_TAG)"
+if ! GH_TOKEN="$GH_TOKEN_VALUE" gh release view "$CHANNEL_TAG" --repo "$REPO" >/dev/null 2>&1; then
+    GH_TOKEN="$GH_TOKEN_VALUE" gh release create "$CHANNEL_TAG" --repo "$REPO" --prerelease \
+        --target "$BRANCH" --title "Beta channel feed" \
+        --notes "Feed for copies on the beta channel. Not a release: download builds from the releases above."
+fi
+GH_TOKEN="$GH_TOKEN_VALUE" gh release upload "$CHANNEL_TAG" "$APPCAST" --repo "$REPO" --clobber
+if [[ "$BETA" == 1 ]]; then
+    log "Released $TITLE to the beta channel."
+else
+    log "Released $TITLE. Installed copies will see it within a day (or via Check for Updates…)."
+fi

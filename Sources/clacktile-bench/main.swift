@@ -7,6 +7,7 @@
 //   clacktile-bench --latency        real output device, master volume 0 (silent)
 //   clacktile-bench --previews DIR   typing preview WAV for every built-in profile
 //   clacktile-bench --update-test    self-updater end to end (temp files only; not in the default run)
+//   clacktile-bench --export-web DIR sounds + manifest for the website demo (see site/build-sounds.sh)
 //
 // Exit status: 0 = every check passed, 1 = a check failed, 64 = bad usage.
 // Everything runs on the main thread except where noted; the offline modes
@@ -942,11 +943,116 @@ func previews(_ dir: String) {
     }
 }
 
+// MARK: - Web export
+
+/// Mono 16-bit PCM WAV.
+func writeMono16WAV(_ url: URL, rate: Int, samples: [Float]) throws {
+    var pcm = Data(capacity: samples.count * 2)
+    for x in samples {
+        let v = x.isFinite ? max(-1, min(1, x)) : 0
+        var s = Int16(v * 32767).littleEndian
+        withUnsafeBytes(of: &s) { pcm.append(contentsOf: $0) }
+    }
+    var d = Data()
+    func u32(_ x: UInt32) { var v = x.littleEndian; withUnsafeBytes(of: &v) { d.append(contentsOf: $0) } }
+    func u16(_ x: UInt16) { var v = x.littleEndian; withUnsafeBytes(of: &v) { d.append(contentsOf: $0) } }
+    d.append(contentsOf: Array("RIFF".utf8)); u32(UInt32(36 + pcm.count)); d.append(contentsOf: Array("WAVE".utf8))
+    d.append(contentsOf: Array("fmt ".utf8)); u32(16); u16(1); u16(1); u32(UInt32(rate)); u32(UInt32(rate * 2)); u16(2); u16(16)
+    d.append(contentsOf: Array("data".utf8)); u32(UInt32(pcm.count)); d.append(pcm)
+    try d.write(to: url)
+}
+
+/// `--export-web DIR`: the sounds for the website's typing demo. For every
+/// built-in preset (synthesised, then bundled recordings, in menu order) it
+/// writes a few variants per key class and direction as small mono WAVs
+/// (`<id>/<class>-<down|up>-<n>.wav`), a typing preview
+/// (`previews/<id>.wav`, the same simulation as `--previews`) and
+/// `manifest.json` describing it all. site/build-sounds.sh converts the WAVs
+/// for the web.
+func exportWeb(_ dir: String) {
+    section("web export -> \(dir)")
+    useRepoBundledSounds()
+    let root = URL(fileURLWithPath: dir, isDirectory: true)
+    let fm = FileManager.default
+    let rate = 48_000
+    let text = "the quick brown fox jumps over the lazy dog"
+    let classNames: [KeyClass: String] = [.standard: "standard", .modifier: "modifier",
+                                          .backspace: "backspace", .enter: "enter", .space: "space"]
+    do {
+        try fm.createDirectory(at: root.appendingPathComponent("previews"), withIntermediateDirectories: true)
+    } catch {
+        check(false, "create \(dir): \(error.localizedDescription)")
+        return
+    }
+
+    struct Entry { let id, name, kind, blurb: String; let set: SoundSet }
+    var entries: [Entry] = []
+    for p in BuiltInProfiles.all {
+        entries.append(Entry(id: p.id, name: p.name, kind: p.kind, blurb: p.blurb,
+                             set: SwitchSynth.render(p, sampleRate: Double(rate))))
+    }
+    for s in BundledSounds.all {
+        do {
+            entries.append(Entry(id: s.id, name: s.name, kind: "Recorded", blurb: s.blurb,
+                                 set: try BundledSounds.load(s, sampleRate: Double(rate))))
+        } catch {
+            check(false, "\(s.id): \(error.localizedDescription)")
+        }
+    }
+
+    var presets: [[String: Any]] = []
+    for e in entries {
+        let presetDir = root.appendingPathComponent(e.id, isDirectory: true)
+        try? fm.removeItem(at: presetDir)
+        do {
+            try fm.createDirectory(at: presetDir, withIntermediateDirectories: true)
+            var slots: [String: [String: [String]]] = [:]
+            var files = 0
+            for kc in KeyClass.allCases {
+                var byDir: [String: [String]] = [:]
+                for kd in KeyDirection.allCases {
+                    let slot = slotIndex(kc, kd)
+                    guard e.set.classSlots.indices.contains(slot) else { continue }
+                    // Alpha key-downs are most of what anyone hears: give them one extra.
+                    let limit = (kc == .standard && kd == .down) ? 4 : 3
+                    var names: [String] = []
+                    for (n, index) in e.set.classSlots[slot].prefix(limit).enumerated() {
+                        let name = "\(classNames[kc]!)-\(kd == .down ? "down" : "up")-\(n + 1).wav"
+                        try writeMono16WAV(presetDir.appendingPathComponent(name), rate: rate,
+                                           samples: e.set.samples[index])
+                        names.append("\(e.id)/\(name)")
+                        files += 1
+                    }
+                    if !names.isEmpty { byDir[kd == .down ? "down" : "up"] = names }
+                }
+                if !byDir.isEmpty { slots[classNames[kc]!] = byDir }
+            }
+            let preview = root.appendingPathComponent("previews/\(e.id).wav")
+            try SwitchSynth.renderPreviewWAV(e.set, text: text, to: preview)
+            presets.append(["id": e.id, "name": e.name, "kind": e.kind, "blurb": e.blurb,
+                            "preview": "previews/\(e.id).wav", "slots": slots])
+            check(files > 0, "\(e.id): \(files) samples + preview")
+        } catch {
+            check(false, "\(e.id): \(error.localizedDescription)")
+        }
+    }
+    let manifest: [String: Any] = ["sampleRate": rate, "defaultID": BuiltInProfiles.defaultID,
+                                   "presets": presets]
+    do {
+        let data = try JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+        try data.write(to: root.appendingPathComponent("manifest.json"))
+        check(true, "manifest.json  \(presets.count) presets")
+    } catch {
+        check(false, "manifest.json: \(error.localizedDescription)")
+    }
+}
+
 // MARK: - Main
 
 var args = Array(CommandLine.arguments.dropFirst())
 var modes: [String] = []
 var previewDir: String?
+var exportWebDir: String?
 while !args.isEmpty {
     let a = args.removeFirst()
     switch a {
@@ -954,15 +1060,18 @@ while !args.isEmpty {
     case "--previews":
         guard !args.isEmpty else { fputs("--previews needs a directory\n", stderr); exit(64) }
         previewDir = args.removeFirst()
+    case "--export-web":
+        guard !args.isEmpty else { fputs("--export-web needs a directory\n", stderr); exit(64) }
+        exportWebDir = args.removeFirst()
     case "-h", "--help":
-        print("usage: clacktile-bench [--selftest] [--bench] [--memory] [--latency] [--update-test] [--previews DIR]")
+        print("usage: clacktile-bench [--selftest] [--bench] [--memory] [--latency] [--update-test] [--previews DIR] [--export-web DIR]")
         exit(0)
     default:
         fputs("unknown option \(a)\n", stderr)
         exit(64)
     }
 }
-if modes.isEmpty && previewDir == nil { modes = ["--selftest", "--bench", "--memory", "--latency"] }
+if modes.isEmpty && previewDir == nil && exportWebDir == nil { modes = ["--selftest", "--bench", "--memory", "--latency"] }
 
 print("clacktile-bench  pid \(getpid())  footprint at start \(mb(physFootprint()))")
 for mode in modes {
@@ -976,6 +1085,7 @@ for mode in modes {
     }
 }
 if let dir = previewDir { previews(dir) }
+if let dir = exportWebDir { exportWeb(dir) }
 
 print("")
 if failures.isEmpty {

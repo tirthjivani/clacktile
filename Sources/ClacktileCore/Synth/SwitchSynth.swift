@@ -472,10 +472,11 @@ private final class VoiceRenderer {
             }
         }
 
-        // Material damping (bigger caps a little darker) and DC/rumble removal.
+        // Material damping (bigger caps a little darker) and the low cut
+        // (DC/rumble only, unless the profile asks for more).
         SynthBiquad.lowpass(p.lowpassHz * shape.freq.squareRoot(), q: 0.6, sampleRate: sr)
             .process(mix, count: total)
-        SynthBiquad.highpass(40, q: 0.6, sampleRate: sr).process(mix, count: total)
+        SynthBiquad.highpass(p.highpassHz, q: 0.6, sampleRate: sr).process(mix, count: total)
 
         // Desk/case early reflections: three short taps. They glue the
         // components together into "a key on a desk" rather than a dry

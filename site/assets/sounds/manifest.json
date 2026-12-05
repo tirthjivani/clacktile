@@ -1,0 +1,609 @@
+{
+  "defaultID" : "creamy",
+  "presets" : [
+    {
+      "blurb" : "Smooth lubed linear - a soft, rounded clack with a short, airy ring.",
+      "id" : "creamy",
+      "kind" : "Linear",
+      "name" : "Creamy",
+      "preview" : "previews/creamy.mp3",
+      "slots" : {
+        "backspace" : {
+          "down" : [
+            "creamy/backspace-down-1.mp3",
+            "creamy/backspace-down-2.mp3",
+            "creamy/backspace-down-3.mp3"
+          ],
+          "up" : [
+            "creamy/backspace-up-1.mp3",
+            "creamy/backspace-up-2.mp3",
+            "creamy/backspace-up-3.mp3"
+          ]
+        },
+        "enter" : {
+          "down" : [
+            "creamy/enter-down-1.mp3",
+            "creamy/enter-down-2.mp3",
+            "creamy/enter-down-3.mp3"
+          ],
+          "up" : [
+            "creamy/enter-up-1.mp3",
+            "creamy/enter-up-2.mp3",
+            "creamy/enter-up-3.mp3"
+          ]
+        },
+        "modifier" : {
+          "down" : [
+            "creamy/modifier-down-1.mp3",
+            "creamy/modifier-down-2.mp3",
+            "creamy/modifier-down-3.mp3"
+          ],
+          "up" : [
+            "creamy/modifier-up-1.mp3",
+            "creamy/modifier-up-2.mp3",
+            "creamy/modifier-up-3.mp3"
+          ]
+        },
+        "space" : {
+          "down" : [
+            "creamy/space-down-1.mp3",
+            "creamy/space-down-2.mp3",
+            "creamy/space-down-3.mp3"
+          ],
+          "up" : [
+            "creamy/space-up-1.mp3",
+            "creamy/space-up-2.mp3",
+            "creamy/space-up-3.mp3"
+          ]
+        },
+        "standard" : {
+          "down" : [
+            "creamy/standard-down-1.mp3",
+            "creamy/standard-down-2.mp3",
+            "creamy/standard-down-3.mp3",
+            "creamy/standard-down-4.mp3"
+          ],
+          "up" : [
+            "creamy/standard-up-1.mp3",
+            "creamy/standard-up-2.mp3",
+            "creamy/standard-up-3.mp3"
+          ]
+        }
+      }
+    },
+    {
+      "blurb" : "Deep, low thock - lubed linears, PBT caps and a foamed case.",
+      "id" : "thocky",
+      "kind" : "Linear",
+      "name" : "Thocky",
+      "preview" : "previews/thocky.mp3",
+      "slots" : {
+        "backspace" : {
+          "down" : [
+            "thocky/backspace-down-1.mp3",
+            "thocky/backspace-down-2.mp3",
+            "thocky/backspace-down-3.mp3"
+          ],
+          "up" : [
+            "thocky/backspace-up-1.mp3",
+            "thocky/backspace-up-2.mp3",
+            "thocky/backspace-up-3.mp3"
+          ]
+        },
+        "enter" : {
+          "down" : [
+            "thocky/enter-down-1.mp3",
+            "thocky/enter-down-2.mp3",
+            "thocky/enter-down-3.mp3"
+          ],
+          "up" : [
+            "thocky/enter-up-1.mp3",
+            "thocky/enter-up-2.mp3",
+            "thocky/enter-up-3.mp3"
+          ]
+        },
+        "modifier" : {
+          "down" : [
+            "thocky/modifier-down-1.mp3",
+            "thocky/modifier-down-2.mp3",
+            "thocky/modifier-down-3.mp3"
+          ],
+          "up" : [
+            "thocky/modifier-up-1.mp3",
+            "thocky/modifier-up-2.mp3",
+            "thocky/modifier-up-3.mp3"
+          ]
+        },
+        "space" : {
+          "down" : [
+            "thocky/space-down-1.mp3",
+            "thocky/space-down-2.mp3",
+            "thocky/space-down-3.mp3"
+          ],
+          "up" : [
+            "thocky/space-up-1.mp3",
+            "thocky/space-up-2.mp3",
+            "thocky/space-up-3.mp3"
+          ]
+        },
+        "standard" : {
+          "down" : [
+            "thocky/standard-down-1.mp3",
+            "thocky/standard-down-2.mp3",
+            "thocky/standard-down-3.mp3",
+            "thocky/standard-down-4.mp3"
+          ],
+          "up" : [
+            "thocky/standard-up-1.mp3",
+            "thocky/standard-up-2.mp3",
+            "thocky/standard-up-3.mp3"
+          ]
+        }
+      }
+    },
+    {
+      "blurb" : "Bright, sharp clack - ABS caps on an unlubed linear in a metal case.",
+      "id" : "clacky",
+      "kind" : "Linear",
+      "name" : "Clacky",
+      "preview" : "previews/clacky.mp3",
+      "slots" : {
+        "backspace" : {
+          "down" : [
+            "clacky/backspace-down-1.mp3",
+            "clacky/backspace-down-2.mp3",
+            "clacky/backspace-down-3.mp3"
+          ],
+          "up" : [
+            "clacky/backspace-up-1.mp3",
+            "clacky/backspace-up-2.mp3",
+            "clacky/backspace-up-3.mp3"
+          ]
+        },
+        "enter" : {
+          "down" : [
+            "clacky/enter-down-1.mp3",
+            "clacky/enter-down-2.mp3",
+            "clacky/enter-down-3.mp3"
+          ],
+          "up" : [
+            "clacky/enter-up-1.mp3",
+            "clacky/enter-up-2.mp3",
+            "clacky/enter-up-3.mp3"
+          ]
+        },
+        "modifier" : {
+          "down" : [
+            "clacky/modifier-down-1.mp3",
+            "clacky/modifier-down-2.mp3",
+            "clacky/modifier-down-3.mp3"
+          ],
+          "up" : [
+            "clacky/modifier-up-1.mp3",
+            "clacky/modifier-up-2.mp3",
+            "clacky/modifier-up-3.mp3"
+          ]
+        },
+        "space" : {
+          "down" : [
+            "clacky/space-down-1.mp3",
+            "clacky/space-down-2.mp3",
+            "clacky/space-down-3.mp3"
+          ],
+          "up" : [
+            "clacky/space-up-1.mp3",
+            "clacky/space-up-2.mp3",
+            "clacky/space-up-3.mp3"
+          ]
+        },
+        "standard" : {
+          "down" : [
+            "clacky/standard-down-1.mp3",
+            "clacky/standard-down-2.mp3",
+            "clacky/standard-down-3.mp3",
+            "clacky/standard-down-4.mp3"
+          ],
+          "up" : [
+            "clacky/standard-up-1.mp3",
+            "clacky/standard-up-2.mp3",
+            "clacky/standard-up-3.mp3"
+          ]
+        }
+      }
+    },
+    {
+      "blurb" : "Click-jacket switch - crisp click on the way down, a softer one on release.",
+      "id" : "clicky",
+      "kind" : "Clicky",
+      "name" : "Clicky",
+      "preview" : "previews/clicky.mp3",
+      "slots" : {
+        "backspace" : {
+          "down" : [
+            "clicky/backspace-down-1.mp3",
+            "clicky/backspace-down-2.mp3",
+            "clicky/backspace-down-3.mp3"
+          ],
+          "up" : [
+            "clicky/backspace-up-1.mp3",
+            "clicky/backspace-up-2.mp3",
+            "clicky/backspace-up-3.mp3"
+          ]
+        },
+        "enter" : {
+          "down" : [
+            "clicky/enter-down-1.mp3",
+            "clicky/enter-down-2.mp3",
+            "clicky/enter-down-3.mp3"
+          ],
+          "up" : [
+            "clicky/enter-up-1.mp3",
+            "clicky/enter-up-2.mp3",
+            "clicky/enter-up-3.mp3"
+          ]
+        },
+        "modifier" : {
+          "down" : [
+            "clicky/modifier-down-1.mp3",
+            "clicky/modifier-down-2.mp3",
+            "clicky/modifier-down-3.mp3"
+          ],
+          "up" : [
+            "clicky/modifier-up-1.mp3",
+            "clicky/modifier-up-2.mp3",
+            "clicky/modifier-up-3.mp3"
+          ]
+        },
+        "space" : {
+          "down" : [
+            "clicky/space-down-1.mp3",
+            "clicky/space-down-2.mp3",
+            "clicky/space-down-3.mp3"
+          ],
+          "up" : [
+            "clicky/space-up-1.mp3",
+            "clicky/space-up-2.mp3",
+            "clicky/space-up-3.mp3"
+          ]
+        },
+        "standard" : {
+          "down" : [
+            "clicky/standard-down-1.mp3",
+            "clicky/standard-down-2.mp3",
+            "clicky/standard-down-3.mp3",
+            "clicky/standard-down-4.mp3"
+          ],
+          "up" : [
+            "clicky/standard-up-1.mp3",
+            "clicky/standard-up-2.mp3",
+            "clicky/standard-up-3.mp3"
+          ]
+        }
+      }
+    },
+    {
+      "blurb" : "Punchy, pitched pop - long-pole switch with a snappy top-out on release.",
+      "id" : "poppy",
+      "kind" : "Tactile",
+      "name" : "Poppy",
+      "preview" : "previews/poppy.mp3",
+      "slots" : {
+        "backspace" : {
+          "down" : [
+            "poppy/backspace-down-1.mp3",
+            "poppy/backspace-down-2.mp3",
+            "poppy/backspace-down-3.mp3"
+          ],
+          "up" : [
+            "poppy/backspace-up-1.mp3",
+            "poppy/backspace-up-2.mp3",
+            "poppy/backspace-up-3.mp3"
+          ]
+        },
+        "enter" : {
+          "down" : [
+            "poppy/enter-down-1.mp3",
+            "poppy/enter-down-2.mp3",
+            "poppy/enter-down-3.mp3"
+          ],
+          "up" : [
+            "poppy/enter-up-1.mp3",
+            "poppy/enter-up-2.mp3",
+            "poppy/enter-up-3.mp3"
+          ]
+        },
+        "modifier" : {
+          "down" : [
+            "poppy/modifier-down-1.mp3",
+            "poppy/modifier-down-2.mp3",
+            "poppy/modifier-down-3.mp3"
+          ],
+          "up" : [
+            "poppy/modifier-up-1.mp3",
+            "poppy/modifier-up-2.mp3",
+            "poppy/modifier-up-3.mp3"
+          ]
+        },
+        "space" : {
+          "down" : [
+            "poppy/space-down-1.mp3",
+            "poppy/space-down-2.mp3",
+            "poppy/space-down-3.mp3"
+          ],
+          "up" : [
+            "poppy/space-up-1.mp3",
+            "poppy/space-up-2.mp3",
+            "poppy/space-up-3.mp3"
+          ]
+        },
+        "standard" : {
+          "down" : [
+            "poppy/standard-down-1.mp3",
+            "poppy/standard-down-2.mp3",
+            "poppy/standard-down-3.mp3",
+            "poppy/standard-down-4.mp3"
+          ],
+          "up" : [
+            "poppy/standard-up-1.mp3",
+            "poppy/standard-up-2.mp3",
+            "poppy/standard-up-3.mp3"
+          ]
+        }
+      }
+    },
+    {
+      "blurb" : "Clean and glassy, like marbles clacking - a clear ring over a deep base.",
+      "id" : "marbly",
+      "kind" : "Linear",
+      "name" : "Marbly",
+      "preview" : "previews/marbly.mp3",
+      "slots" : {
+        "backspace" : {
+          "down" : [
+            "marbly/backspace-down-1.mp3",
+            "marbly/backspace-down-2.mp3",
+            "marbly/backspace-down-3.mp3"
+          ],
+          "up" : [
+            "marbly/backspace-up-1.mp3",
+            "marbly/backspace-up-2.mp3",
+            "marbly/backspace-up-3.mp3"
+          ]
+        },
+        "enter" : {
+          "down" : [
+            "marbly/enter-down-1.mp3",
+            "marbly/enter-down-2.mp3",
+            "marbly/enter-down-3.mp3"
+          ],
+          "up" : [
+            "marbly/enter-up-1.mp3",
+            "marbly/enter-up-2.mp3",
+            "marbly/enter-up-3.mp3"
+          ]
+        },
+        "modifier" : {
+          "down" : [
+            "marbly/modifier-down-1.mp3",
+            "marbly/modifier-down-2.mp3",
+            "marbly/modifier-down-3.mp3"
+          ],
+          "up" : [
+            "marbly/modifier-up-1.mp3",
+            "marbly/modifier-up-2.mp3",
+            "marbly/modifier-up-3.mp3"
+          ]
+        },
+        "space" : {
+          "down" : [
+            "marbly/space-down-1.mp3",
+            "marbly/space-down-2.mp3",
+            "marbly/space-down-3.mp3"
+          ],
+          "up" : [
+            "marbly/space-up-1.mp3",
+            "marbly/space-up-2.mp3",
+            "marbly/space-up-3.mp3"
+          ]
+        },
+        "standard" : {
+          "down" : [
+            "marbly/standard-down-1.mp3",
+            "marbly/standard-down-2.mp3",
+            "marbly/standard-down-3.mp3",
+            "marbly/standard-down-4.mp3"
+          ],
+          "up" : [
+            "marbly/standard-up-1.mp3",
+            "marbly/standard-up-2.mp3",
+            "marbly/standard-up-3.mp3"
+          ]
+        }
+      }
+    },
+    {
+      "blurb" : "Dampened silent switch - a soft, muffled thud, much quieter than the rest.",
+      "id" : "silent",
+      "kind" : "Silent",
+      "name" : "Silent",
+      "preview" : "previews/silent.mp3",
+      "slots" : {
+        "backspace" : {
+          "down" : [
+            "silent/backspace-down-1.mp3",
+            "silent/backspace-down-2.mp3",
+            "silent/backspace-down-3.mp3"
+          ],
+          "up" : [
+            "silent/backspace-up-1.mp3",
+            "silent/backspace-up-2.mp3",
+            "silent/backspace-up-3.mp3"
+          ]
+        },
+        "enter" : {
+          "down" : [
+            "silent/enter-down-1.mp3",
+            "silent/enter-down-2.mp3",
+            "silent/enter-down-3.mp3"
+          ],
+          "up" : [
+            "silent/enter-up-1.mp3",
+            "silent/enter-up-2.mp3",
+            "silent/enter-up-3.mp3"
+          ]
+        },
+        "modifier" : {
+          "down" : [
+            "silent/modifier-down-1.mp3",
+            "silent/modifier-down-2.mp3",
+            "silent/modifier-down-3.mp3"
+          ],
+          "up" : [
+            "silent/modifier-up-1.mp3",
+            "silent/modifier-up-2.mp3",
+            "silent/modifier-up-3.mp3"
+          ]
+        },
+        "space" : {
+          "down" : [
+            "silent/space-down-1.mp3",
+            "silent/space-down-2.mp3",
+            "silent/space-down-3.mp3"
+          ],
+          "up" : [
+            "silent/space-up-1.mp3",
+            "silent/space-up-2.mp3",
+            "silent/space-up-3.mp3"
+          ]
+        },
+        "standard" : {
+          "down" : [
+            "silent/standard-down-1.mp3",
+            "silent/standard-down-2.mp3",
+            "silent/standard-down-3.mp3",
+            "silent/standard-down-4.mp3"
+          ],
+          "up" : [
+            "silent/standard-up-1.mp3",
+            "silent/standard-up-2.mp3",
+            "silent/standard-up-3.mp3"
+          ]
+        }
+      }
+    },
+    {
+      "blurb" : "Hollow plastic case with ABS caps - tinny, ringy and a little rattly.",
+      "id" : "plasticy",
+      "kind" : "Linear",
+      "name" : "Plastic-y",
+      "preview" : "previews/plasticy.mp3",
+      "slots" : {
+        "backspace" : {
+          "down" : [
+            "plasticy/backspace-down-1.mp3",
+            "plasticy/backspace-down-2.mp3",
+            "plasticy/backspace-down-3.mp3"
+          ],
+          "up" : [
+            "plasticy/backspace-up-1.mp3",
+            "plasticy/backspace-up-2.mp3",
+            "plasticy/backspace-up-3.mp3"
+          ]
+        },
+        "enter" : {
+          "down" : [
+            "plasticy/enter-down-1.mp3",
+            "plasticy/enter-down-2.mp3",
+            "plasticy/enter-down-3.mp3"
+          ],
+          "up" : [
+            "plasticy/enter-up-1.mp3",
+            "plasticy/enter-up-2.mp3",
+            "plasticy/enter-up-3.mp3"
+          ]
+        },
+        "modifier" : {
+          "down" : [
+            "plasticy/modifier-down-1.mp3",
+            "plasticy/modifier-down-2.mp3",
+            "plasticy/modifier-down-3.mp3"
+          ],
+          "up" : [
+            "plasticy/modifier-up-1.mp3",
+            "plasticy/modifier-up-2.mp3",
+            "plasticy/modifier-up-3.mp3"
+          ]
+        },
+        "space" : {
+          "down" : [
+            "plasticy/space-down-1.mp3",
+            "plasticy/space-down-2.mp3",
+            "plasticy/space-down-3.mp3"
+          ],
+          "up" : [
+            "plasticy/space-up-1.mp3",
+            "plasticy/space-up-2.mp3",
+            "plasticy/space-up-3.mp3"
+          ]
+        },
+        "standard" : {
+          "down" : [
+            "plasticy/standard-down-1.mp3",
+            "plasticy/standard-down-2.mp3",
+            "plasticy/standard-down-3.mp3",
+            "plasticy/standard-down-4.mp3"
+          ],
+          "up" : [
+            "plasticy/standard-up-1.mp3",
+            "plasticy/standard-up-2.mp3",
+            "plasticy/standard-up-3.mp3"
+          ]
+        }
+      }
+    },
+    {
+      "blurb" : "Real 1940 Erika 5 mechanical typewriter, with the bell and carriage return on Return.",
+      "id" : "typewriter",
+      "kind" : "Recorded",
+      "name" : "Typewriter",
+      "preview" : "previews/typewriter.mp3",
+      "slots" : {
+        "backspace" : {
+          "down" : [
+            "typewriter/backspace-down-1.mp3",
+            "typewriter/backspace-down-2.mp3",
+            "typewriter/backspace-down-3.mp3"
+          ]
+        },
+        "enter" : {
+          "down" : [
+            "typewriter/enter-down-1.mp3"
+          ]
+        },
+        "modifier" : {
+          "down" : [
+            "typewriter/modifier-down-1.mp3",
+            "typewriter/modifier-down-2.mp3",
+            "typewriter/modifier-down-3.mp3"
+          ]
+        },
+        "space" : {
+          "down" : [
+            "typewriter/space-down-1.mp3",
+            "typewriter/space-down-2.mp3",
+            "typewriter/space-down-3.mp3"
+          ]
+        },
+        "standard" : {
+          "down" : [
+            "typewriter/standard-down-1.mp3",
+            "typewriter/standard-down-2.mp3",
+            "typewriter/standard-down-3.mp3",
+            "typewriter/standard-down-4.mp3"
+          ]
+        }
+      }
+    }
+  ],
+  "sampleRate" : 48000
+}

@@ -21,6 +21,17 @@ public struct UpdateConfig: Sendable {
     public static let defaultFeedURL =
         URL(string: "https://github.com/tirthjivani/clacktile/releases/latest/download/appcast.json")!
 
+    /// Beta channel: a fixed pre-release ("beta-channel") whose appcast.json
+    /// always names the newest build, beta or stable. GitHub's /latest
+    /// skips pre-releases, so stable users never see betas.
+    public static let betaFeedURL =
+        URL(string: "https://github.com/tirthjivani/clacktile/releases/download/beta-channel/appcast.json")!
+
+    /// `defaults write dev.clacktile.Clacktile BetaUpdates -bool YES` joins
+    /// the beta channel (NO leaves it; you stay on your build until the next
+    /// stable release is newer).
+    public static let betaUpdatesDefaultsKey = "BetaUpdates"
+
     /// `defaults write dev.clacktile.Clacktile UpdateFeedURL <url>` overrides
     /// the feed. An override also permits file:// and http://127.0.0.1 URLs
     /// (for testing); signatures are checked exactly the same way.
@@ -91,7 +102,7 @@ public struct UpdateConfig: Sendable {
         let info = bundle.infoDictionary ?? [:]
         let version = info["CFBundleShortVersionString"] as? String ?? "0.0.0"
         let build = Int(info["CFBundleVersion"] as? String ?? "") ?? 0
-        var feed = defaultFeedURL
+        var feed = defaults.bool(forKey: betaUpdatesDefaultsKey) ? betaFeedURL : defaultFeedURL
         var override = false
         if let raw = defaults.string(forKey: feedURLDefaultsKey)?.trimmingCharacters(in: .whitespaces),
            !raw.isEmpty, let url = URL(string: raw), url.scheme != nil {
