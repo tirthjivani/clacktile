@@ -101,6 +101,9 @@ func selftest() {
     check(BuiltInProfiles.profile(id: "no-such-switch") == nil, "unknown profile id returns nil")
     let ids = BuiltInProfiles.all.map(\.id)
     check(Set(ids).count == ids.count, "profile ids are unique")
+    let expectedIDs = ["creamy", "thocky", "clacky", "clicky", "poppy", "marbly", "silent", "plasticy"]
+    check(ids == expectedIDs && BuiltInProfiles.defaultID == "creamy",
+          "8 presets in menu order, default creamy: \(ids.joined(separator: " "))")
 
     let slotCount = KeyClass.count * KeyDirection.count
     for p in BuiltInProfiles.all {
@@ -336,11 +339,11 @@ func selftest() {
         engine.trigger(keyCode: 0, direction: .up, queue: KC_QUEUE_INPUT)
         engine.renderOffline(left: L, right: R, frames: UInt32(n))
         check(engine.stats().triggers_started == 1, "key-up suppressed when Voicing.keyUpSounds is false")
-        engine.load(renderBuiltIn("blue", rate: engine.sampleRate))
+        engine.load(renderBuiltIn("clicky", rate: engine.sampleRate))
         check(engine.collectRetiredBanks() == 1, "old bank waits for the render thread")
         for _ in 0..<8 { engine.renderOffline(left: L, right: R, frames: UInt32(n)) }
         check(engine.collectRetiredBanks() == 0, "old bank freed after its fade (8 cycles)")
-        check(engine.loadedSetID == "builtin:blue", "loadedSetID \(engine.loadedSetID ?? "nil")")
+        check(engine.loadedSetID == "builtin:clicky", "loadedSetID \(engine.loadedSetID ?? "nil")")
         engine.endOfflineRendering()
         engine.trigger(keyCode: 0, direction: .down, queue: KC_QUEUE_INPUT)
         check(engine.stats().triggers_dropped_queue_full == 0, "trigger on a stopped engine is ignored")

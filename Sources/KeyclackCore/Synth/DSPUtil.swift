@@ -131,11 +131,17 @@ enum SynthResonator {
     /// Adds the response of one damped mode, excited by `exc[0..<excCount]`,
     /// into `out[0..<count]`.
     ///
-    /// Two-pole resonator y[n] = 2r cos(w) y[n-1] - r^2 y[n-2] + sin(w) x[n].
-    /// Scaling the input by sin(w) makes its impulse response
-    /// r^n sin((n+1)w), i.e. unit amplitude at every frequency - so an
-    /// excitation pulse of unit *area* gives the same mode amplitude at any
-    /// sample rate. `t60` is the time to decay by 60 dB.
+    /// Two-pole resonator with zeros at DC and Nyquist (a constant-peak-gain
+    /// band-pass):
+    ///   y[n] = 2r cos(w) y[n-1] - r^2 y[n-2] + (amp/2) (x[n] - x[n-2]).
+    /// Its impulse response is ~ amp * r^n cos(n w), i.e. unit amplitude at
+    /// every frequency, so an excitation pulse of unit *area* gives the same
+    /// mode amplitude at any sample rate; the gain at the centre frequency is
+    /// amp / (2(1-r)). The zeros matter: a plain all-pole resonator has a DC
+    /// gain only ~10 dB below its peak when heavily damped, and a bank of
+    /// short-lived 1-4 kHz modes then sums into a strong, coherent low-
+    /// frequency bump that makes every key sound boomy. `t60` is the time
+    /// to decay by 60 dB.
     static func add(freq: Double, t60: Double, amp: Double, sampleRate sr: Double,
                     exc: UnsafePointer<Double>, excCount: Int,
                     out: UnsafeMutablePointer<Double>, count: Int) {
@@ -143,14 +149,17 @@ enum SynthResonator {
         let w = 2 * Double.pi * freq / sr
         let r = exp(-6.907_755 / (max(t60, 1e-4) * sr))   // ln(1000) = 6.9078
         let a1 = 2 * r * cos(w), a2 = r * r
-        let g = sin(w) * amp
-        var y1 = 0.0, y2 = 0.0
-        let driven = min(excCount, count)
-        // Driven part: excitation is non-zero only for a few ms.
+        let g = 0.5 * amp
+        var y1 = 0.0, y2 = 0.0, x1 = 0.0, x2 = 0.0
+        // Driven part: excitation is non-zero only for a few ms (plus the two
+        // samples in which the x[n-2] term still sees it).
+        let driven = min(excCount + 2, count)
         for i in 0..<driven {
-            let y = a1 * y1 - a2 * y2 + g * exc[i]
+            let x = i < excCount ? exc[i] : 0
+            let y = a1 * y1 - a2 * y2 + g * (x - x2)
             out[i] += y
             y2 = y1; y1 = y
+            x2 = x1; x1 = x
         }
         // Free ringing: same recursion without the input term (cheaper and
         // keeps the hot loop branch-free).

@@ -121,9 +121,9 @@ public struct SwitchProfile: Sendable, Identifiable {
     }
 
     // Identity / menu
-    public let id: String          // stable, lowercase, e.g. "cream"
-    public let name: String        // "Cream"
-    public let kind: String        // "Linear" | "Tactile" | "Clicky" | "Topre" | "Vintage"
+    public let id: String          // stable, lowercase, e.g. "creamy"
+    public let name: String        // "Creamy"
+    public let kind: String        // switch type shown in the menu: "Linear" | "Tactile" | "Clicky" | "Silent"
     public let blurb: String       // one line for the menu tooltip
 
     // Synthesis
@@ -143,11 +143,23 @@ public struct SwitchProfile: Sendable, Identifiable {
     public var upLengthMs: Double
     /// Root of all variant seeds. Changing it re-rolls every variant.
     public var seed: UInt64
+    /// Resonances of the keyboard case / cavity, driven by the whole
+    /// keystroke (every event passes through them, like the sound of a key
+    /// radiating through a hollow plastic shell). Each mode's `amp` is its
+    /// gain at resonance relative to the dry sound, so values stay
+    /// meaningful at any sample rate. Empty = a dense, damped (foamed) case.
+    public var caseModes: [Mode]
+    /// Loudness relative to the shared target, in dB. 0 for most profiles
+    /// (switching sounds should not jump in volume); small trims keep the
+    /// loudness ordering of the reference recordings, and Silent sits well
+    /// below the rest on purpose.
+    public var loudnessDB: Double
 
     public init(id: String, name: String, kind: String, blurb: String,
                 down: [Event], up: [Event], upLevel: Double, stabRattle: Double,
                 lowpassHz: Double, reflectionGain: Double,
-                downLengthMs: Double, upLengthMs: Double, seed: UInt64) {
+                downLengthMs: Double, upLengthMs: Double, seed: UInt64,
+                caseModes: [Mode] = [], loudnessDB: Double = 0) {
         self.id = id
         self.name = name
         self.kind = kind
@@ -161,5 +173,7 @@ public struct SwitchProfile: Sendable, Identifiable {
         self.downLengthMs = downLengthMs
         self.upLengthMs = upLengthMs
         self.seed = seed
+        self.caseModes = caseModes
+        self.loudnessDB = loudnessDB
     }
 }

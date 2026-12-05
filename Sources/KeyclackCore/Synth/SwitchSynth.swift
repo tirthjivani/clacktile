@@ -19,11 +19,14 @@ public enum SwitchSynth {
     static let maxLengthMs = 260.0
     /// Every sample's peak stays at or below this after normalisation.
     static let peakCeiling = 0.89
-    /// Target weighted RMS (first 50 ms of a standard key-down). Chosen so that
-    /// every built-in profile reaches it within ~1 dB with at most ~3 dB of
-    /// limiting on its single loudest transient (Red, the peakiest, lands at
-    /// 0.074; the rest at 0.081-0.085).
-    static let targetLoudness = 0.085
+    /// Target weighted RMS (first 50 ms of a standard key-down) for a profile
+    /// with `loudnessDB` = 0. Chosen so that every built-in profile reaches
+    /// its own target (`targetLoudness` * 10^(loudnessDB/20)) with at most
+    /// ~3 dB of limiting on its single loudest transient: the profiles' small
+    /// trims (-0.5 to -3.9 dB; Silent -12.6 dB, i.e. ~10 dB below the rest)
+    /// then come out as intended instead of being flattened by the peak cap
+    /// (only Marbly, the peakiest, lands ~0.4 dB short of its target).
+    static let targetLoudness = 0.080
     static let loudnessWindow = 0.050
 
     /// Deterministic (seeded) render of every slot. Finishes well under
@@ -88,7 +91,8 @@ public enum SwitchSynth {
             power += l * l
         }
         let loudness = stdDown.isEmpty ? 0 : sqrt(power / Double(stdDown.count))
-        var gain = loudness > 0 ? targetLoudness / loudness : 1
+        let target = targetLoudness * pow(10, profile.loudnessDB / 20)
+        var gain = loudness > 0 ? target / loudness : 1
 
         // Keystrokes have a very high crest factor (~20 dB) and the single
         // loudest of the 60 variants (usually a stabilised key's double
@@ -390,6 +394,21 @@ private final class VoiceRenderer {
 
     private func finish(_ p: SwitchProfile, shape: SynthClassShape, direction: KeyDirection,
                         total: Int, rng: inout SynthRNG) -> [Float] {
+        // Case / cavity resonance: the whole keystroke drives a few modes of
+        // the shell. Mode amp is normalised to the resonator's gain at its
+        // centre frequency (2(1-r) undoes the 1/(2(1-r)) peak of the
+        // two-pole), so `amp` = level at resonance relative to the dry sound.
+        if !p.caseModes.isEmpty {
+            dry.update(from: mix, count: total)
+            for m in p.caseModes {
+                let f = m.freq * shape.freq.squareRoot() * rng.jitter(0.02)
+                let t60 = m.t60Ms * shape.decay * 0.001
+                let r = exp(-6.907_755 / (max(t60, 1e-4) * sr))
+                SynthResonator.add(freq: f, t60: t60, amp: m.amp * 2 * (1 - r), sampleRate: sr,
+                                   exc: dry, excCount: total, out: mix, count: total)
+            }
+        }
+
         // Material damping (bigger caps a little darker) and DC/rumble removal.
         SynthBiquad.lowpass(p.lowpassHz * shape.freq.squareRoot(), q: 0.6, sampleRate: sr)
             .process(mix, count: total)
