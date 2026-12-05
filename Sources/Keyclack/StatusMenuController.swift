@@ -1,10 +1,29 @@
 // The menu-bar item and its menu.
 //
-// The NSMenu is built exactly once. Opening it only flips titles, states
-// and visibility in menuNeedsUpdate(_:); the one part that is ever rebuilt
-// is the custom-pack list, and only when PackLibrary.scan() returns
-// something different. That keeps menu opens cheap and avoids churning
-// NSMenuItem objects, in line with the flat-footprint requirement.
+// Few options on purpose:
+//
+//   Keyclack   On · Creamy
+//   Grant Input Monitoring… / Relaunch Keyclack     (only while needed)
+//   ✓ Sounds On                               ⌘E
+//   🔈 ───────●──── 🔊
+//   Bluetooth output adds ~150 ms delay             (only on Bluetooth)
+//   ──────────
+//   ✓ Creamy / Thocky / … (the built-in presets)
+//   Custom Sounds ▸   (user packs, Open Sounds Folder…, one help line)
+//   ──────────
+//   Launch at Login
+//   Check for Updates…   →   Install Update 1.0.1 & Relaunch (bold)
+//   Downloading update…                             (only while installing)
+//   ──────────
+//   About Keyclack
+//   Quit Keyclack                             ⌘Q
+//
+// The NSMenu is built exactly once. Opening it only flips titles, states and
+// visibility in menuNeedsUpdate(_:); the one part that is ever rebuilt is the
+// custom-pack list, and only when PackLibrary.scan() returns something
+// different (scanned when the Custom Sounds submenu opens). That keeps menu
+// opens cheap and avoids churning NSMenuItem objects, in line with the
+// flat-footprint requirement.
 
 import AppKit
 import KeyclackCore
@@ -14,42 +33,29 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     private unowned let app: AppDelegate
     private let statusItem: NSStatusItem
     private let menu = NSMenu()
+    private let customMenu = NSMenu(title: "Custom Sounds")
 
     // Items updated on every open.
     private var headerItem: NSMenuItem!
-    private var permissionInfoItem: NSMenuItem!
     private var grantPermissionItem: NSMenuItem!
     private var relaunchItem: NSMenuItem!
-    private var permissionSeparator: NSMenuItem!
     private var loadErrorItem: NSMenuItem!
     private var engineErrorItem: NSMenuItem!
-    private var errorSeparator: NSMenuItem!
     private var enabledItem: NSMenuItem!
     private var volumeView: VolumeSliderView!
-    private var builtInItems: [NSMenuItem] = []
+    private var bluetoothItem: NSMenuItem!
+    private var presetItems: [NSMenuItem] = []
+    private var customItem: NSMenuItem!
     private var packItems: [NSMenuItem] = []
-    /// Pack items are inserted directly above this item.
-    private var openPacksFolderItem: NSMenuItem!
-    private var stereoWidthItems: [NSMenuItem] = []
-    private var pitchVariationItems: [NSMenuItem] = []
-    private var volumeVariationItems: [NSMenuItem] = []
-    private var keyUpItem: NSMenuItem!
-    private var repeatItem: NSMenuItem!
-    private var bufferItems: [NSMenuItem] = []
-    private var latencyInfoItem: NSMenuItem!
-    private var bluetoothInfoItem: NSMenuItem!
+    /// Separator between the pack list and "Open Sounds Folder…"; hidden
+    /// while there are no packs.
+    private var packSeparator: NSMenuItem!
     private var loginItem: NSMenuItem!
+    private var updateItem: NSMenuItem!
+    private var updateStatusItem: NSMenuItem!
 
-    /// Packs currently represented in the menu (to detect scan changes).
+    /// Packs currently represented in the submenu (to detect scan changes).
     private var menuPacks: [PackInfo]?
-
-    private static let stereoWidthPresets: [(String, Float)] =
-        [("Off", 0), ("Narrow", 0.35), ("Wide", 0.65), ("Full", 1.0)]
-    private static let variationPresets: [(String, Float)] =
-        [("Off", 0), ("Subtle", 0.3), ("Natural", 0.6), ("Loose", 1.0)]
-    private static let bufferPresets: [(String, UInt32)] =
-        [("64 frames (lowest latency)", 64), ("128 frames", 128),
-         ("256 frames", 256), ("512 frames (power saving)", 512)]
 
     init(app: AppDelegate) {
         self.app = app
@@ -58,62 +64,61 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         statusItem.behavior = .terminationOnRemoval
         statusItem.button?.toolTip = "Keyclack"
         menu.delegate = self
+        customMenu.delegate = self
         // States and enabled flags are managed explicitly; autoenabling would
         // run validation for every item on every open.
         menu.autoenablesItems = false
+        customMenu.autoenablesItems = false
         buildMenu()
         statusItem.menu = menu
         refreshStatusItem()
     }
 
-    /// Updates the menu-bar icon. Called by the app on every state change
-    /// (the menu itself is refreshed lazily when it opens).
+    /// Updates the menu-bar icon (and the update items, which can change
+    /// while the menu is open). Called by the app on every state change.
     func refreshStatusItem() {
         guard let button = statusItem.button else { return }
+        let hasUpdate = app.updates?.availableUpdate != nil
         let icon: StatusIcon
         if !app.isEnabled {
-            icon = .disabled
+            icon = hasUpdate ? .disabledWithUpdate : .disabled
         } else if app.needsInputPermission || app.engineErrorMessage != nil {
             icon = .attention
         } else {
-            icon = .normal
+            icon = hasUpdate ? .normalWithUpdate : .normal
         }
         button.image = icon.image
         button.appearsDisabled = !app.isEnabled
-        button.toolTip = "Keyclack — " + stateText
+        var tip = "Keyclack — " + stateText
+        if let update = app.updates?.availableUpdate { tip += "\nUpdate \(update.version) available" }
+        button.toolTip = tip
+        if updateItem != nil { refreshUpdateItems() }
     }
 
     // MARK: - Building (once)
 
     private func buildMenu() {
-        headerItem = NSMenuItem(title: "Keyclack", action: nil, keyEquivalent: "")
-        headerItem.isEnabled = false
+        headerItem = infoItem("Keyclack")
         menu.addItem(headerItem)
 
-        // Permission block (visible only while the keyboard tap is down).
-        permissionInfoItem = infoItem("Keyclack can’t hear your keyboard yet.")
-        permissionInfoItem.image = symbol("exclamationmark.triangle")
-        menu.addItem(permissionInfoItem)
+        // Only while the keyboard tap is down.
         grantPermissionItem = actionItem("Grant Input Monitoring…", #selector(grantPermission))
+        grantPermissionItem.image = symbol("exclamationmark.triangle")
         grantPermissionItem.toolTip = "Opens System Settings > Privacy & Security > Input Monitoring. Turn Keyclack on there."
         menu.addItem(grantPermissionItem)
         relaunchItem = actionItem("Relaunch Keyclack", #selector(relaunch))
         relaunchItem.toolTip = "If sounds don’t start within a few seconds of granting access, a relaunch makes macOS apply it."
         menu.addItem(relaunchItem)
-        permissionSeparator = .separator()
-        menu.addItem(permissionSeparator)
 
-        // Error block (visible only when there is something to report).
+        // Only when something failed.
         loadErrorItem = infoItem("")
         loadErrorItem.image = symbol("exclamationmark.triangle")
         menu.addItem(loadErrorItem)
         engineErrorItem = infoItem("")
         engineErrorItem.image = symbol("speaker.slash")
         menu.addItem(engineErrorItem)
-        errorSeparator = .separator()
-        menu.addItem(errorSeparator)
 
-        enabledItem = actionItem("Enable Sounds", #selector(toggleEnabled), key: "e")
+        enabledItem = actionItem("Sounds On", #selector(toggleEnabled), key: "e")
         menu.addItem(enabledItem)
 
         volumeView = VolumeSliderView()
@@ -123,165 +128,113 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         volumeItem.view = volumeView
         menu.addItem(volumeItem)
 
+        bluetoothItem = infoItem("Bluetooth output adds ~150 ms delay")
+        bluetoothItem.image = symbol("exclamationmark.triangle")
+        bluetoothItem.toolTip = "Bluetooth audio has a delay no app can remove. Built-in speakers or wired headphones feel instant."
+        menu.addItem(bluetoothItem)
+
         menu.addItem(.separator())
-        menu.addItem(sectionHeader("Switches"))
         for profile in BuiltInProfiles.all {
             let item = actionItem(profile.name, #selector(selectSource(_:)))
-            item.attributedTitle = titleWithDetail(profile.name, detail: profile.kind)
             item.toolTip = profile.blurb
             item.representedObject = SoundSource.builtIn(profile.id).storageKey
-            builtInItems.append(item)
+            presetItems.append(item)
             menu.addItem(item)
         }
 
-        menu.addItem(.separator())
-        menu.addItem(sectionHeader("Custom Packs"))
-        openPacksFolderItem = actionItem("Open Packs Folder…", #selector(openPacksFolder))
-        menu.addItem(openPacksFolderItem)
-        menu.addItem(actionItem("Reload Packs", #selector(reloadPacks)))
-        menu.addItem(actionItem("How to Add Packs…", #selector(showPackHelp)))
+        packSeparator = .separator()
+        customMenu.addItem(packSeparator)
+        customMenu.addItem(actionItem("Open Sounds Folder…", #selector(openPacksFolder)))
+        let help = infoItem("Drop Mechvibes or WAV packs here")
+        help.toolTip = "Each pack is one folder. Mechvibes packs work as they are; see docs/SOUND_PACKS.md for the WAV layout."
+        customMenu.addItem(help)
         rebuildPackItems(app.packs)
+        customItem = NSMenuItem(title: "Custom Sounds", action: nil, keyEquivalent: "")
+        customItem.submenu = customMenu
+        menu.addItem(customItem)
 
         menu.addItem(.separator())
-        menu.addItem(buildSoundMenuItem())
-        menu.addItem(buildLatencyMenuItem())
         loginItem = actionItem("Launch at Login", #selector(toggleLaunchAtLogin))
         menu.addItem(loginItem)
+        updateItem = actionItem("Check for Updates…", #selector(updateClicked))
+        menu.addItem(updateItem)
+        updateStatusItem = infoItem("")
+        menu.addItem(updateStatusItem)
 
         menu.addItem(.separator())
         menu.addItem(actionItem("About Keyclack", #selector(showAbout)))
         menu.addItem(actionItem("Quit Keyclack", #selector(quit), key: "q"))
     }
 
-    private func buildSoundMenuItem() -> NSMenuItem {
-        let sub = NSMenu(title: "Sound")
-        sub.autoenablesItems = false
-
-        sub.addItem(sectionHeader("Stereo Width"))
-        stereoWidthItems = Self.stereoWidthPresets.map { presetItem($0.0, $0.1, #selector(setStereoWidth(_:))) }
-        stereoWidthItems.forEach(sub.addItem)
-
-        sub.addItem(.separator())
-        sub.addItem(sectionHeader("Pitch Variation"))
-        pitchVariationItems = Self.variationPresets.map { presetItem($0.0, $0.1, #selector(setPitchVariation(_:))) }
-        pitchVariationItems.forEach(sub.addItem)
-
-        sub.addItem(.separator())
-        sub.addItem(sectionHeader("Volume Variation"))
-        volumeVariationItems = Self.variationPresets.map { presetItem($0.0, $0.1, #selector(setVolumeVariation(_:))) }
-        volumeVariationItems.forEach(sub.addItem)
-
-        sub.addItem(.separator())
-        keyUpItem = actionItem("Key-Up Sounds", #selector(toggleKeyUp))
-        keyUpItem.toolTip = "Play the softer release sound when a key comes back up."
-        sub.addItem(keyUpItem)
-        repeatItem = actionItem("Play on Key Repeat", #selector(toggleRepeat))
-        repeatItem.toolTip = "Click for every auto-repeat while a key is held down."
-        sub.addItem(repeatItem)
-
-        let item = NSMenuItem(title: "Sound", action: nil, keyEquivalent: "")
-        item.submenu = sub
-        return item
-    }
-
-    private func buildLatencyMenuItem() -> NSMenuItem {
-        let sub = NSMenu(title: "Latency")
-        sub.autoenablesItems = false
-        sub.addItem(sectionHeader("Audio Buffer"))
-        bufferItems = Self.bufferPresets.map { title, frames in
-            let item = actionItem(title, #selector(setBufferFrames(_:)))
-            item.tag = Int(frames)
-            return item
-        }
-        bufferItems.forEach(sub.addItem)
-        sub.addItem(.separator())
-        latencyInfoItem = infoItem("")
-        sub.addItem(latencyInfoItem)
-        bluetoothInfoItem = infoItem("Bluetooth adds ~150 ms — use wired/built-in output for instant feel")
-        bluetoothInfoItem.image = symbol("exclamationmark.triangle")
-        sub.addItem(bluetoothInfoItem)
-
-        let item = NSMenuItem(title: "Latency", action: nil, keyEquivalent: "")
-        item.submenu = sub
-        return item
-    }
-
-    /// Replaces the pack radio items. Only runs when the scanned list differs
-    /// from what the menu shows.
+    /// Replaces the pack radio items in the submenu. Only runs when the
+    /// scanned list differs from what the submenu shows.
     private func rebuildPackItems(_ packs: [PackInfo]) {
         guard packs != menuPacks else { return }
-        for item in packItems { menu.removeItem(item) }
+        for item in packItems { customMenu.removeItem(item) }
         packItems.removeAll(keepingCapacity: true)
-
-        if packs.isEmpty {
-            packItems.append(infoItem("No packs installed"))
-        } else {
-            for pack in packs {
-                let item = actionItem(pack.name, #selector(selectSource(_:)))
-                let format = pack.format == .mechvibes ? "Mechvibes" : "Keyclack"
-                item.attributedTitle = titleWithDetail(pack.name, detail: format)
-                item.toolTip = (pack.url.path as NSString).abbreviatingWithTildeInPath
-                item.representedObject = SoundSource.pack(pack.id).storageKey
-                packItems.append(item)
-            }
+        for (i, pack) in packs.enumerated() {
+            let item = actionItem(pack.name, #selector(selectSource(_:)))
+            item.toolTip = (pack.url.path as NSString).abbreviatingWithTildeInPath
+            item.representedObject = SoundSource.pack(pack.id).storageKey
+            packItems.append(item)
+            customMenu.insertItem(item, at: i)
         }
-        var index = menu.index(of: openPacksFolderItem)
-        for item in packItems {
-            menu.insertItem(item, at: index)
-            index += 1
-        }
+        packSeparator.isHidden = packs.isEmpty
         menuPacks = packs
     }
 
     // MARK: - Refreshing (every open)
 
     func menuNeedsUpdate(_ menu: NSMenu) {
+        if menu === customMenu {
+            app.rescanPacks()
+            rebuildPackItems(app.packs)
+            markSelection(packItems)
+            return
+        }
         guard menu === self.menu else { return }
+
+        // Picks up a permission granted while the menu was closed, before
+        // the header is drawn.
+        app.recheckInput()
 
         headerItem.attributedTitle = headerTitle()
 
         let needsPermission = app.needsInputPermission
-        permissionInfoItem.isHidden = !needsPermission
         grantPermissionItem.isHidden = !needsPermission
         relaunchItem.isHidden = !needsPermission
-        permissionSeparator.isHidden = !needsPermission
 
         setInfo(loadErrorItem, app.loadErrorMessage)
         setInfo(engineErrorItem, app.engineErrorMessage)
-        errorSeparator.isHidden = loadErrorItem.isHidden && engineErrorItem.isHidden
 
         enabledItem.state = app.isEnabled ? .on : .off
         volumeView.value = app.settings.volume
+        bluetoothItem.isHidden = !app.engine.latencyReport().isBluetooth
 
-        // Packs first: a rescan may insert/remove items.
-        app.rescanPacks()
-        rebuildPackItems(app.packs)
+        markSelection(presetItems)
+        if case .pack = app.settings.source {
+            customItem.state = .on
+        } else {
+            customItem.state = .off
+        }
+        refreshLoginItem()
+        refreshUpdateItems()
+    }
 
+    private func markSelection(_ items: [NSMenuItem]) {
         let selected = app.settings.source.storageKey
-        for item in builtInItems + packItems where item.representedObject != nil {
+        for item in items {
             item.state = (item.representedObject as? String) == selected ? .on : .off
         }
-
-        let voicing = app.settings.voicing
-        markNearest(stereoWidthItems, voicing.stereoWidth, presets: Self.stereoWidthPresets)
-        markNearest(pitchVariationItems, voicing.pitchVariation, presets: Self.variationPresets)
-        markNearest(volumeVariationItems, voicing.volumeVariation, presets: Self.variationPresets)
-        keyUpItem.state = voicing.keyUpSounds ? .on : .off
-        repeatItem.state = app.settings.playOnRepeat ? .on : .off
-
-        let frames = app.settings.bufferFrames
-        for item in bufferItems { item.state = UInt32(item.tag) == frames ? .on : .off }
-        refreshLatencyInfo()
-        refreshLoginItem()
     }
 
     private var stateText: String {
         guard app.isEnabled else { return "Off" }
-        if app.needsInputPermission { return "Waiting for Input Monitoring" }
+        if app.needsInputPermission { return "Needs Input Monitoring" }
         if app.engineErrorMessage != nil { return "No audio output" }
         let selectedName = app.displayName(for: app.settings.source)
-        if app.isLoading { return "On — Loading \(selectedName)…" }
-        return "On — " + (app.activeName ?? selectedName)
+        if app.isLoading { return "On · Loading \(selectedName)…" }
+        return "On · " + (app.activeName ?? selectedName)
     }
 
     private func headerTitle() -> NSAttributedString {
@@ -296,18 +249,24 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         return title
     }
 
-    private func refreshLatencyInfo() {
-        let report = app.engine.latencyReport()
-        let rate = report.sampleRate / 1000
-        let khz = rate == rate.rounded() ? String(format: "%.0f", rate) : String(format: "%.1f", rate)
-        var text = "Output: \(report.deviceName) · \(khz) kHz · ≈ \(String(format: "%.1f", report.totalMilliseconds)) ms"
-        if !app.engine.isRunning { text += " (audio off)" }
-        latencyInfoItem.title = text
-        latencyInfoItem.toolTip = """
-            Buffer \(report.bufferFrames) + device \(report.deviceLatencyFrames) + safety \
-            \(report.safetyOffsetFrames) + stream \(report.streamLatencyFrames) frames
-            """
-        bluetoothInfoItem.isHidden = !report.isBluetooth
+    private func refreshUpdateItems() {
+        guard let updates = app.updates else { return }
+        switch updates.state {
+        case .idle:
+            setTitle(updateItem, "Check for Updates…", bold: false)
+            updateItem.isEnabled = true
+        case .checking:
+            setTitle(updateItem, "Checking for Updates…", bold: false)
+            updateItem.isEnabled = false
+        case .available(let feed):
+            setTitle(updateItem, "Install Update \(feed.version) & Relaunch", bold: true)
+            updateItem.isEnabled = true
+        case .installing(let feed, _):
+            setTitle(updateItem, "Install Update \(feed.version) & Relaunch", bold: true)
+            updateItem.isEnabled = false
+        }
+        updateItem.toolTip = updates.availableUpdate?.notes
+        setInfo(updateStatusItem, updates.statusLine)
     }
 
     private func refreshLoginItem() {
@@ -348,41 +307,21 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     }
 
     @objc private func openPacksFolder() { app.openPacksFolder() }
-    @objc private func reloadPacks() { app.reloadPacks() }
-    @objc private func showPackHelp() { app.showPackHelp() }
-
-    @objc private func setStereoWidth(_ sender: NSMenuItem) {
-        guard let v = (sender.representedObject as? NSNumber)?.floatValue else { return }
-        app.updateVoicing { $0.stereoWidth = v }
-    }
-
-    @objc private func setPitchVariation(_ sender: NSMenuItem) {
-        guard let v = (sender.representedObject as? NSNumber)?.floatValue else { return }
-        app.updateVoicing { $0.pitchVariation = v }
-    }
-
-    @objc private func setVolumeVariation(_ sender: NSMenuItem) {
-        guard let v = (sender.representedObject as? NSNumber)?.floatValue else { return }
-        app.updateVoicing { $0.volumeVariation = v }
-    }
-
-    @objc private func toggleKeyUp() {
-        app.updateVoicing { $0.keyUpSounds.toggle() }
-    }
-
-    @objc private func toggleRepeat() {
-        app.setPlayOnRepeat(!app.settings.playOnRepeat)
-    }
-
-    @objc private func setBufferFrames(_ sender: NSMenuItem) {
-        app.setBufferFrames(UInt32(sender.tag))
-    }
 
     @objc private func toggleLaunchAtLogin() {
         switch LoginItem.state {
         case .enabled: app.setLaunchAtLogin(false)
         case .requiresApproval: app.promptLoginItemApproval()
         case .disabled, .unavailable: app.setLaunchAtLogin(true)
+        }
+    }
+
+    @objc private func updateClicked() {
+        guard let updates = app.updates else { return }
+        if case .available = updates.state {
+            updates.install()
+        } else {
+            updates.check(userInitiated: true)
         }
     }
 
@@ -405,31 +344,14 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         return item
     }
 
-    private func presetItem(_ title: String, _ value: Float, _ action: Selector) -> NSMenuItem {
-        let item = actionItem(title, action)
-        item.representedObject = NSNumber(value: value)
-        return item
-    }
-
-    private func sectionHeader(_ title: String) -> NSMenuItem {
-        if #available(macOS 14.0, *) {
-            return NSMenuItem.sectionHeader(title: title)
+    private func setTitle(_ item: NSMenuItem, _ title: String, bold: Bool) {
+        if bold {
+            item.attributedTitle = NSAttributedString(string: title,
+                                                      attributes: [.font: NSFont.menuFont(ofSize: 0).bold()])
+        } else {
+            item.attributedTitle = nil
+            item.title = title
         }
-        let item = infoItem(title)
-        item.attributedTitle = NSAttributedString(
-            string: title,
-            attributes: [.font: NSFont.boldSystemFont(ofSize: NSFont.smallSystemFontSize),
-                         .foregroundColor: NSColor.secondaryLabelColor])
-        return item
-    }
-
-    private func titleWithDetail(_ title: String, detail: String) -> NSAttributedString {
-        let s = NSMutableAttributedString(string: title, attributes: [.font: NSFont.menuFont(ofSize: 0)])
-        s.append(NSAttributedString(
-            string: "  " + detail,
-            attributes: [.font: NSFont.menuFont(ofSize: NSFont.smallSystemFontSize),
-                         .foregroundColor: NSColor.secondaryLabelColor]))
-        return s
     }
 
     /// Shows `message` in a disabled item, or hides the item when nil. Long
@@ -443,16 +365,6 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         let limit = 72
         item.title = message.count > limit ? String(message.prefix(limit - 1)) + "…" : message
         item.toolTip = message
-    }
-
-    /// Radio-marks the preset closest to `value`, so a hand-edited or legacy
-    /// value still shows a sensible selection.
-    private func markNearest<T>(_ items: [NSMenuItem], _ value: Float, presets: [(T, Float)]) {
-        var best = 0
-        for (i, preset) in presets.enumerated() where abs(preset.1 - value) < abs(presets[best].1 - value) {
-            best = i
-        }
-        for (i, item) in items.enumerated() { item.state = i == best ? .on : .off }
     }
 
     private func symbol(_ name: String) -> NSImage? {

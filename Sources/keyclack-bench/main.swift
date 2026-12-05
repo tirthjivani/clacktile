@@ -6,6 +6,7 @@
 //   keyclack-bench --memory         footprint stability under 2M keystrokes + 300 pack swaps
 //   keyclack-bench --latency        real output device, master volume 0 (silent)
 //   keyclack-bench --previews DIR   typing preview WAV for every built-in profile
+//   keyclack-bench --update-test    self-updater end to end (temp files only; not in the default run)
 //
 // Exit status: 0 = every check passed, 1 = a check failed, 64 = bad usage.
 // Everything runs on the main thread except where noted; the offline modes
@@ -678,12 +679,12 @@ var previewDir: String?
 while !args.isEmpty {
     let a = args.removeFirst()
     switch a {
-    case "--selftest", "--bench", "--memory", "--latency": modes.append(a)
+    case "--selftest", "--bench", "--memory", "--latency", "--update-test": modes.append(a)
     case "--previews":
         guard !args.isEmpty else { fputs("--previews needs a directory\n", stderr); exit(64) }
         previewDir = args.removeFirst()
     case "-h", "--help":
-        print("usage: keyclack-bench [--selftest] [--bench] [--memory] [--latency] [--previews DIR]")
+        print("usage: keyclack-bench [--selftest] [--bench] [--memory] [--latency] [--update-test] [--previews DIR]")
         exit(0)
     default:
         fputs("unknown option \(a)\n", stderr)
@@ -699,6 +700,7 @@ for mode in modes {
     case "--bench": bench()
     case "--memory": memory()
     case "--latency": latency()
+    case "--update-test": updateTest()
     default: break
     }
 }

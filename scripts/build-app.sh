@@ -7,10 +7,19 @@
 #                /Applications is not writable)
 #   --run        launch the built (or installed) app afterwards
 #
-# Signing: ad-hoc by default. Set KEYCLACK_SIGN_IDENTITY to a code-signing
-# identity (e.g. a self-signed "Keyclack Dev" certificate) to keep a stable
-# identity across rebuilds - macOS ties the Input Monitoring grant to it, and
-# an ad-hoc signature changes with every build.
+# Version: CFBundleShortVersionString comes from the VERSION file, and
+# CFBundleVersion (the build number the updater compares) is
+# `git rev-list --count HEAD`. KEYCLACK_VERSION / KEYCLACK_BUILD_NUMBER
+# override both (scripts/release.sh --dry-run uses that).
+#
+# Signing identity, first match wins:
+#   1. $KEYCLACK_SIGN_IDENTITY (a name or SHA-1 from
+#      `security find-identity -v -p codesigning`; "-" forces ad-hoc);
+#   2. the first "Developer ID Application:" identity (paid program);
+#   3. the first "Apple Development:" identity (free, from Xcode > Settings >
+#      Accounts with your Apple ID);
+#   4. ad-hoc, with a warning: macOS then treats every build as a new app and
+#      Input Monitoring has to be granted again after each update.
 #
 # Needs only the Command Line Tools (no Xcode).
 
@@ -28,7 +37,7 @@ for arg in "$@"; do
         --install) INSTALL=1 ;;
         --run) RUN=1 ;;
         -h|--help)
-            sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+            sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'
             exit 0
             ;;
         *)
@@ -42,9 +51,75 @@ BUNDLE_ID="dev.keyclack.Keyclack"
 PRODUCT="Keyclack"
 BUILD_DIR="$ROOT/build"
 APP="$BUILD_DIR/$PRODUCT.app"
-SIGN_IDENTITY="${KEYCLACK_SIGN_IDENTITY:--}"
+# Identities that must never sign Keyclack (they belong to someone else's
+# organisation, even if they are in this keychain).
+FORBIDDEN_IDENTITY_PATTERN="Outbox Office"
 
 log() { printf '==> %s\n' "$*"; }
+warn() { printf '\033[1;33mwarning:\033[0m %s\n' "$*" >&2; }
+die() { printf '\033[1;31merror:\033[0m %s\n' "$*" >&2; exit 1; }
+
+# --- 0. Version -----------------------------------------------------------------
+VERSION="${KEYCLACK_VERSION:-$(tr -d '[:space:]' < "$ROOT/VERSION" 2>/dev/null || true)}"
+[[ "$VERSION" =~ ^[0-9]+(\.[0-9]+){1,3}$ ]] || die "VERSION must look like 1.2.3 (got '$VERSION')"
+if [[ -n "${KEYCLACK_BUILD_NUMBER:-}" ]]; then
+    BUILD_NUMBER="$KEYCLACK_BUILD_NUMBER"
+elif BUILD_NUMBER="$(git -C "$ROOT" rev-list --count HEAD 2>/dev/null)"; then
+    :
+else
+    warn "not a git checkout; using build number 1 (updates compare build numbers)"
+    BUILD_NUMBER=1
+fi
+[[ "$BUILD_NUMBER" =~ ^[0-9]+$ && "$BUILD_NUMBER" -gt 0 ]] || die "bad build number '$BUILD_NUMBER'"
+log "Keyclack $VERSION (build $BUILD_NUMBER)"
+
+# --- 0b. Signing identity ---------------------------------------------------------
+IDENTITIES="$(security find-identity -v -p codesigning 2>/dev/null || true)"
+
+# Prints the quoted name for an identity given by name or SHA-1, if known.
+identity_name() {
+    local want="$1"
+    printf '%s\n' "$IDENTITIES" | awk -v w="$want" '
+        /^[[:space:]]*[0-9]+\)/ {
+            hash = $2
+            name = $0; sub(/^[^"]*"/, "", name); sub(/"[^"]*$/, "", name)
+            if (toupper(hash) == toupper(w) || name == w) { print name; exit }
+        }'
+}
+
+# Prints "<sha1>\t<name>" for the first identity whose name starts with $1,
+# skipping forbidden ones.
+first_identity() {
+    local prefix="$1"
+    printf '%s\n' "$IDENTITIES" | awk -v p="$prefix" -v bad="$FORBIDDEN_IDENTITY_PATTERN" '
+        /^[[:space:]]*[0-9]+\)/ {
+            hash = $2
+            name = $0; sub(/^[^"]*"/, "", name); sub(/"[^"]*$/, "", name)
+            if (index(name, p) == 1 && index(name, bad) == 0) { printf "%s\t%s\n", hash, name; exit }
+        }'
+}
+
+SIGN_IDENTITY="-"
+SIGN_NAME="ad-hoc"
+if [[ -n "${KEYCLACK_SIGN_IDENTITY:-}" ]]; then
+    SIGN_IDENTITY="$KEYCLACK_SIGN_IDENTITY"
+    if [[ "$SIGN_IDENTITY" != "-" ]]; then
+        SIGN_NAME="$(identity_name "$SIGN_IDENTITY")"
+        [[ -n "$SIGN_NAME" ]] || SIGN_NAME="$SIGN_IDENTITY"
+    fi
+else
+    for prefix in "Developer ID Application:" "Apple Development:"; do
+        found="$(first_identity "$prefix")"
+        if [[ -n "$found" ]]; then
+            SIGN_IDENTITY="${found%%$'\t'*}"
+            SIGN_NAME="${found#*$'\t'}"
+            break
+        fi
+    done
+fi
+case "$SIGN_NAME $SIGN_IDENTITY" in
+    *"$FORBIDDEN_IDENTITY_PATTERN"*) die "refusing to sign with '$SIGN_NAME': that identity is not Keyclack's to use" ;;
+esac
 
 # --- 1. Compile ---------------------------------------------------------------
 # A universal build is two single-arch builds glued with lipo. (`swift build
@@ -80,6 +155,8 @@ log "Assembling $APP"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$ROOT/Resources/Info.plist" "$APP/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$APP/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_NUMBER" "$APP/Contents/Info.plist"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 cp "$ICNS" "$APP/Contents/Resources/AppIcon.icns"
 mv "$BINARY" "$APP/Contents/MacOS/$PRODUCT"
@@ -104,15 +181,33 @@ fi
 xcrun strip -S -x "$EXE"
 
 # --- 5. Sign ------------------------------------------------------------------
-# Hardened runtime (--options runtime) needs no entitlements here: Input
-# Monitoring is a TCC grant, and audio output is not restricted.
+# Real identity: hardened runtime (no entitlements needed: Input Monitoring is
+# a TCC grant and audio output is unrestricted).
+#  * Developer ID: secure timestamp (--timestamp), which notarization needs;
+#    it contacts Apple's timestamp server, so it needs the network.
+#  * Apple Development: --timestamp=none. A development signature is only
+#    for your own Macs, never notarized, so a timestamp adds nothing - and
+#    leaving it out keeps offline builds from failing.
+# Ad-hoc: no identity, so no hardened runtime or timestamp either.
 if [[ "$SIGN_IDENTITY" == "-" ]]; then
-    log "Signing ad-hoc (set KEYCLACK_SIGN_IDENTITY for a stable identity)"
+    warn "no signing identity found: signing AD-HOC."
+    warn "macOS will treat every build/update as a new app, so Input Monitoring must be"
+    warn "re-granted after each update. Fix: install Xcode, add your Apple ID in"
+    warn "Xcode > Settings > Accounts, create an 'Apple Development' certificate, rebuild."
+    codesign --force --sign - --identifier "$BUNDLE_ID" "$APP"
 else
-    log "Signing with identity: $SIGN_IDENTITY"
+    if [[ "$SIGN_NAME" == "Developer ID Application:"* ]]; then
+        TIMESTAMP="--timestamp"
+    else
+        TIMESTAMP="--timestamp=none"
+    fi
+    log "Signing with: $SIGN_NAME ($TIMESTAMP)"
+    codesign --force --sign "$SIGN_IDENTITY" --options runtime "$TIMESTAMP" \
+        --identifier "$BUNDLE_ID" "$APP"
 fi
-codesign --force --sign "$SIGN_IDENTITY" --options runtime --identifier "$BUNDLE_ID" "$APP"
 codesign --verify --strict --verbose=2 "$APP"
+SIGN_INFO="$(codesign -dvv "$APP" 2>&1 || true)"
+printf '%s\n' "$SIGN_INFO" | grep -E '^(Identifier|Authority|TeamIdentifier|Signature|CDHash)=' | sed 's/^/    /' || true
 
 FINAL="$APP"
 
@@ -149,8 +244,10 @@ fi
 SIZE_BYTES="$(stat -f%z "$FINAL/Contents/MacOS/$PRODUCT")"
 SIZE_HUMAN="$(du -h "$FINAL/Contents/MacOS/$PRODUCT" | cut -f1 | tr -d ' ')"
 echo
-echo "Built:  $FINAL"
-echo "Binary: $SIZE_HUMAN ($SIZE_BYTES bytes, $(lipo -archs "$FINAL/Contents/MacOS/$PRODUCT"))"
+echo "Built:   $FINAL"
+echo "Version: $VERSION (build $BUILD_NUMBER)"
+echo "Signed:  $SIGN_NAME"
+echo "Binary:  $SIZE_HUMAN ($SIZE_BYTES bytes, $(lipo -archs "$FINAL/Contents/MacOS/$PRODUCT"))"
 
 if [[ "$RUN" == 1 ]]; then
     [[ "$INSTALL" == 1 ]] || quit_running
