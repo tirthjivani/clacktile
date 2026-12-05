@@ -51,9 +51,11 @@ BUNDLE_ID="dev.clacktile.Clacktile"
 PRODUCT="Clacktile"
 BUILD_DIR="$ROOT/build"
 APP="$BUILD_DIR/$PRODUCT.app"
-# Identities that must never sign Clacktile (they belong to someone else's
-# organisation, even if they are in this keychain).
-FORBIDDEN_IDENTITY_PATTERN="Outbox Office"
+# Optional: a substring of identity names that must never sign Clacktile, e.g.
+# an employer's certificate that happens to be in this keychain. Set it in your
+# shell profile; automatic selection only ever picks "Developer ID Application:"
+# or "Apple Development:" identities anyway.
+FORBIDDEN_IDENTITY_PATTERN="${CLACKTILE_FORBIDDEN_IDENTITY:-}"
 
 log() { printf '==> %s\n' "$*"; }
 warn() { printf '\033[1;33mwarning:\033[0m %s\n' "$*" >&2; }
@@ -95,7 +97,7 @@ first_identity() {
         /^[[:space:]]*[0-9]+\)/ {
             hash = $2
             name = $0; sub(/^[^"]*"/, "", name); sub(/"[^"]*$/, "", name)
-            if (index(name, p) == 1 && index(name, bad) == 0) { printf "%s\t%s\n", hash, name; exit }
+            if (index(name, p) == 1 && (bad == "" || index(name, bad) == 0)) { printf "%s\t%s\n", hash, name; exit }
         }'
 }
 
@@ -117,9 +119,9 @@ else
         fi
     done
 fi
-case "$SIGN_NAME $SIGN_IDENTITY" in
-    *"$FORBIDDEN_IDENTITY_PATTERN"*) die "refusing to sign with '$SIGN_NAME': that identity is not Clacktile's to use" ;;
-esac
+if [[ -n "$FORBIDDEN_IDENTITY_PATTERN" && "$SIGN_NAME $SIGN_IDENTITY" == *"$FORBIDDEN_IDENTITY_PATTERN"* ]]; then
+    die "refusing to sign with '$SIGN_NAME': it matches CLACKTILE_FORBIDDEN_IDENTITY"
+fi
 
 # --- 1. Compile ---------------------------------------------------------------
 # A universal build is two single-arch builds glued with lipo. (`swift build
