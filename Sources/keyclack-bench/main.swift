@@ -1,0 +1,712 @@
+// keyclack-bench: headless self-test and benchmark for Keyclack.
+//
+//   keyclack-bench                  selftest + bench + memory + latency
+//   keyclack-bench --selftest       correctness checks (no audio device)
+//   keyclack-bench --bench          render / synth / trigger cost
+//   keyclack-bench --memory         footprint stability under 2M keystrokes + 300 pack swaps
+//   keyclack-bench --latency        real output device, master volume 0 (silent)
+//   keyclack-bench --previews DIR   typing preview WAV for every built-in profile
+//
+// Exit status: 0 = every check passed, 1 = a check failed, 64 = bad usage.
+// Everything runs on the main thread except where noted; the offline modes
+// make the bench play the part of the CoreAudio render thread.
+
+import Darwin
+import Foundation
+import KeyclackCore
+import KeyclackDSP
+
+// MARK: - Utilities
+
+setvbuf(stdout, nil, _IOLBF, 0)
+
+var failures: [String] = []
+
+func check(_ ok: Bool, _ what: @autoclosure () -> String) {
+    if ok {
+        print("  ok    \(what())")
+    } else {
+        let w = what()
+        print("  FAIL  \(w)")
+        failures.append(w)
+    }
+}
+
+func section(_ title: String) {
+    print("\n== \(title) " + String(repeating: "=", count: max(0, 66 - title.count)))
+}
+
+let timebase: mach_timebase_info_data_t = {
+    var tb = mach_timebase_info_data_t()
+    mach_timebase_info(&tb)
+    return tb
+}()
+
+@inline(__always) func ticks() -> UInt64 { mach_absolute_time() }
+
+@inline(__always) func nanos(_ t: UInt64) -> Double {
+    Double(t) * Double(timebase.numer) / Double(timebase.denom)
+}
+
+/// Resident footprint as Activity Monitor's "Memory" column reports it.
+func physFootprint() -> UInt64 {
+    var info = task_vm_info_data_t()
+    var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+    let kr = withUnsafeMutablePointer(to: &info) {
+        $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+            task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+        }
+    }
+    return kr == KERN_SUCCESS ? info.phys_footprint : 0
+}
+
+func mb(_ bytes: UInt64) -> String { String(format: "%.2f MB", Double(bytes) / 1_048_576) }
+func kbDelta(_ a: UInt64, _ b: UInt64) -> String {
+    String(format: "%+.1f KB", (Double(b) - Double(a)) / 1024)
+}
+func f(_ x: Double, _ digits: Int = 1) -> String { String(format: "%.\(digits)f", x) }
+
+func percentile(_ sorted: [Double], _ p: Double) -> Double {
+    guard !sorted.isEmpty else { return .nan }
+    let i = min(sorted.count - 1, max(0, Int((Double(sorted.count - 1) * p).rounded())))
+    return sorted[i]
+}
+
+/// Deterministic xorshift so runs are comparable.
+struct Rng {
+    var s: UInt64
+    init(_ seed: UInt64) { s = seed == 0 ? 0x9E37_79B9_7F4A_7C15 : seed }
+    mutating func next() -> UInt64 {
+        s ^= s << 13; s ^= s >> 7; s ^= s << 17
+        return s
+    }
+    mutating func unit() -> Float { Float(next() >> 40) / Float(1 << 24) }
+    mutating func int(_ n: Int) -> Int { Int(next() % UInt64(n)) }
+}
+
+/// A mixer-owned bank built straight from a SoundSet, for tests that drive
+/// kc_mixer directly.
+func renderBuiltIn(_ id: String, rate: Double) -> SoundSet {
+    let profile = BuiltInProfiles.profile(id: id) ?? BuiltInProfiles.all[0]
+    return SwitchSynth.render(profile, sampleRate: rate)
+}
+
+// MARK: - Self-test
+
+func selftest() {
+    section("selftest: SwitchSynth (every built-in profile @ 48 kHz)")
+    check(!BuiltInProfiles.all.isEmpty, "BuiltInProfiles.all is not empty (\(BuiltInProfiles.all.count) profiles)")
+    check(BuiltInProfiles.profile(id: BuiltInProfiles.defaultID) != nil,
+          "default profile '\(BuiltInProfiles.defaultID)' exists")
+    check(BuiltInProfiles.profile(id: "no-such-switch") == nil, "unknown profile id returns nil")
+    let ids = BuiltInProfiles.all.map(\.id)
+    check(Set(ids).count == ids.count, "profile ids are unique")
+
+    let slotCount = KeyClass.count * KeyDirection.count
+    for p in BuiltInProfiles.all {
+        let set = SwitchSynth.render(p, sampleRate: 48_000)
+        var finite = true
+        var peak: Float = 0
+        var maxLead = 0
+        for s in set.samples {
+            var lead = -1
+            for (i, v) in s.enumerated() {
+                if !v.isFinite { finite = false }
+                let a = abs(v)
+                if a > peak { peak = a }
+                if lead < 0 && a > 1e-3 { lead = i }
+            }
+            maxLead = max(maxLead, lead < 0 ? s.count : lead)
+        }
+        let validIdx = set.classSlots.allSatisfy { $0.allSatisfy { $0 >= 0 && $0 < set.samples.count } }
+        let allFilled = set.classSlots.count == slotCount && set.classSlots.allSatisfy { !$0.isEmpty }
+        let ok = set.id == "builtin:" + p.id && set.sampleRate == 48_000 && !set.samples.isEmpty
+            && set.classSlots.count == slotCount && !set.classSlots[slotIndex(.standard, .down)].isEmpty
+            && validIdx && finite && peak <= 0.9 && maxLead <= 48
+        check(ok, "\(p.id.padding(toLength: 11, withPad: " ", startingAt: 0)) "
+              + "\(set.samples.count) samples, \(String(format: "%.0f", Double(set.sampleBytes) / 1024)) KB, "
+              + "peak \(String(format: "%.3f", peak)), lead-in ≤ \(maxLead) frames, "
+              + "slots \(allFilled ? "10/10" : "INCOMPLETE"), finite \(finite)")
+    }
+
+    section("selftest: SoundBank lookup resolution")
+    do {
+        // Eight tiny samples; index 99 is deliberately invalid.
+        let samples: [[Float]] = (0..<8).map { i in [Float](repeating: Float(i + 1) * 0.01, count: 32) }
+        var slots = [[Int]](repeating: [], count: slotCount)
+        slots[slotIndex(.standard, .down)] = [0, 1]
+        slots[slotIndex(.standard, .up)] = [2]
+        // modifier down + up empty: down falls back to standard, up plays nothing
+        slots[slotIndex(.backspace, .down)] = [3]
+        slots[slotIndex(.enter, .down)] = [99, 4]
+        slots[slotIndex(.space, .down)] = [5]
+        slots[slotIndex(.space, .up)] = [6]
+        let overrides: [Int: [Int]] = [
+            keyOverrideIndex(0, .down): [7],    // A press -> override
+            keyOverrideIndex(1, .up): [7],      // S release -> override
+            keyOverrideIndex(2, .down): [99],   // D press -> invalid override -> class
+            keyOverrideIndex(300, .down): [7],  // out of range key code: ignored
+        ]
+        let set = SoundSet(id: "test:bank", name: "Bank test", sampleRate: 48_000,
+                           samples: samples, classSlots: slots, keyOverrides: overrides)
+        let bank = SoundBank(set: set, targetRate: 48_000)
+        let cases: [(UInt16, KeyDirection, [Int], String)] = [
+            (0, .down, [7], "A down -> key override"),
+            (0, .up, [2], "A up -> standard up (no override)"),
+            (1, .down, [0, 1], "S down -> standard down"),
+            (1, .up, [7], "S up -> key override"),
+            (2, .down, [0, 1], "D down, invalid override -> class"),
+            (56, .down, [0, 1], "shift down, empty modifier slot -> standard down"),
+            (56, .up, [], "shift up, empty modifier up -> nothing"),
+            (51, .down, [3], "delete down -> backspace class"),
+            (51, .up, [], "delete up, empty -> nothing"),
+            (36, .down, [4], "return down -> enter class, invalid index dropped"),
+            (49, .down, [5], "space down -> space class"),
+            (49, .up, [6], "space up -> space class"),
+            (200, .down, [0, 1], "unknown key code 200 down -> standard"),
+            (200, .up, [2], "unknown key code 200 up -> standard up"),
+        ]
+        for (code, dir, want, what) in cases {
+            let got = bank.resolve(keyCode: code, direction: dir)
+            check(got == want, "\(what): \(got)")
+        }
+        check(bank.bank.pointee.count == 8, "bank descriptor holds 8 samples")
+        check(abs(bank.position(keyCode: 0) - KeyLayout.info(forKeyCode: 0).x) < 1e-6,
+              "bank stores the KeyLayout pan position")
+
+        let slow = SoundSet(id: "test:rate", name: "Rate", sampleRate: 44_100,
+                            samples: [[Float](repeating: 0.1, count: 441)],
+                            classSlots: [[0]] + [[Int]](repeating: [], count: slotCount - 1))
+        let resampled = SoundBank(set: slow, targetRate: 48_000)
+        let frames = resampled.bank.pointee.samples[0].frames
+        check(frames == 480, "441 frames @ 44.1 kHz -> \(frames) frames @ 48 kHz (want 480)")
+    }
+
+    section("selftest: KeyLayout")
+    do {
+        let expect: [(UInt16, KeyClass, String)] = [
+            (0, .standard, "A"), (49, .space, "space"), (36, .enter, "return"), (76, .enter, "keypad enter"),
+            (51, .backspace, "delete"), (117, .backspace, "forward delete"), (56, .modifier, "left shift"),
+            (60, .modifier, "right shift"), (55, .modifier, "command"), (57, .modifier, "caps lock"),
+            (48, .modifier, "tab"), (53, .modifier, "escape"), (122, .standard, "F1"), (126, .standard, "up arrow"),
+        ]
+        for (code, cls, name) in expect {
+            let got = KeyLayout.info(forKeyCode: code).keyClass
+            check(got == cls, "\(name) (\(code)) -> \(got)")
+        }
+        var inRange = true
+        for c in 0..<1024 {
+            let x = KeyLayout.info(forKeyCode: UInt16(c)).x
+            if !(x >= 0 && x <= 1) { inRange = false }
+        }
+        check(inRange, "x in [0, 1] for key codes 0..<1024")
+        let row = [12, 13, 14, 15, 17, 16, 32, 34, 31, 35].map { KeyLayout.info(forKeyCode: UInt16($0)).x } // QWERTYUIOP
+        check(zip(row, row.dropFirst()).allSatisfy { $0 < $1 },
+              "QWERTYUIOP runs left to right (\(f(Double(row.first!), 3)) ... \(f(Double(row.last!), 3)))")
+        check(KeyLayout.info(forKeyCode: 200) == KeyInfo(keyClass: .standard, x: 0.5), "code 200 -> (.standard, 0.5)")
+    }
+
+    section("selftest: mixer impulse via the C API")
+    do {
+        guard let m = kc_mixer_create(8, 64, 48_000) else { check(false, "kc_mixer_create"); return }
+        defer { kc_mixer_destroy(m) }
+        let n = 64
+        let data = UnsafeMutablePointer<Float>.allocate(capacity: n)
+        data.initialize(repeating: 0, count: n)
+        data[0] = 0.25
+        defer { data.deallocate() }
+        var sample = kc_sample(data: UnsafePointer(data), frames: UInt32(n))
+        var bank = kc_bank(samples: nil, count: 0, generation: 0)
+        let L = UnsafeMutablePointer<Float>.allocate(capacity: n), R = UnsafeMutablePointer<Float>.allocate(capacity: n)
+        defer { L.deallocate(); R.deallocate() }
+        withUnsafePointer(to: &sample) { sp in
+            bank.samples = sp
+            bank.count = 1
+            kc_mixer_set_rendering(m, true)
+            let gen = kc_mixer_set_bank(m, &bank)
+            check(gen == 1, "first bank gets generation 1")
+            kc_mixer_set_master_gain(m, 1)
+            for _ in 0..<200 { kc_mixer_render(m, L, R, UInt32(n)) }   // let the master gain settle at 1
+
+            func impulse(pan: Float) -> (Float, Float, Bool) {
+                _ = kc_mixer_push(m, KC_QUEUE_INPUT, kc_trigger(sample_index: 0, gain: 1, pan: pan, rate: 1))
+                kc_mixer_render(m, L, R, UInt32(n))
+                var restZero = true
+                for i in 1..<n where L[i] != 0 || R[i] != 0 { restZero = false }
+                let first = (L[0], R[0])
+                kc_mixer_render(m, L, R, UInt32(n))  // the voice has ended; nothing may follow
+                for i in 0..<n where L[i] != 0 || R[i] != 0 { restZero = false }
+                return (first.0, first.1, restZero)
+            }
+            let hardL = impulse(pan: -1)
+            check(hardL.0 == 0.25 && hardL.1 == 0 && hardL.2, "pan -1: L \(hardL.0) R \(hardL.1), frames 1..63 silent")
+            let hardR = impulse(pan: 1)
+            check(hardR.0 == 0 && hardR.1 == 0.25 && hardR.2, "pan +1: L \(hardR.0) R \(hardR.1)")
+            let centre = impulse(pan: 0)
+            let want = 0.25 * Float(0.5).squareRoot()
+            check(centre.0 == centre.1 && abs(centre.0 - want) < 1e-6,
+                  "pan 0: L == R == \(centre.0) (equal power \(want))")
+
+            // Stale triggers queued across a stop must not play on restart,
+            // but a keystroke pushed after restart and before the first render must.
+            let before = kc_mixer_get_stats(m).triggers_started
+            kc_mixer_set_rendering(m, false)
+            _ = kc_mixer_push(m, KC_QUEUE_INPUT, kc_trigger(sample_index: 0, gain: 1, pan: 0, rate: 1))
+            kc_mixer_set_rendering(m, true)
+            kc_mixer_render(m, L, R, UInt32(n))
+            check(kc_mixer_get_stats(m).triggers_started == before && L[0] == 0,
+                  "trigger queued across stop/start is discarded")
+            _ = kc_mixer_push(m, KC_QUEUE_INPUT, kc_trigger(sample_index: 0, gain: 1, pan: -1, rate: 1))
+            kc_mixer_render(m, L, R, UInt32(n))
+            check(kc_mixer_get_stats(m).triggers_started == before + 1 && L[0] == 0.25,
+                  "trigger pushed after restart plays in the first cycle")
+
+            // Bad index is counted, not played.
+            _ = kc_mixer_push(m, KC_QUEUE_INPUT, kc_trigger(sample_index: 5, gain: 1, pan: 0, rate: 1))
+            kc_mixer_render(m, L, R, UInt32(n))
+            check(kc_mixer_get_stats(m).triggers_dropped_bad_index == 1, "out-of-range sample index is counted as bad")
+            kc_mixer_set_rendering(m, false)
+        }
+    }
+
+    section("selftest: PackLibrary on a generated native pack")
+    do {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("keyclack-bench-\(getpid())-\(UInt32.random(in: 0...UInt32.max))", isDirectory: true)
+        let folder = root.appendingPathComponent("BenchPack", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try #"{ "name": "Bench Pack", "gain": 1.0 }"#.write(to: folder.appendingPathComponent("pack.json"),
+                                                               atomically: true, encoding: .utf8)
+            let files: [(String, Double)] = [("down-standard-1.wav", 500), ("down-standard-2.wav", 600),
+                                             ("up-standard-1.wav", 900), ("down-space.wav", 250)]
+            for (name, hz) in files {
+                try writeTestWAV(folder.appendingPathComponent(name), hz: hz, rate: 44_100, ms: 60)
+            }
+            let packs = PackLibrary.scan(in: root)
+            check(packs.count == 1, "scan(in:) finds 1 pack (\(packs.count))")
+            if let p = packs.first {
+                check(p.id == "pack:BenchPack" && p.name == "Bench Pack" && p.format == .keyclack,
+                      "pack info: id \(p.id), name \(p.name), format \(p.format)")
+                let set = try PackLibrary.load(p, sampleRate: 48_000)
+                let peak = set.samples.flatMap { $0 }.map { abs($0) }.max() ?? 0
+                let finite = set.samples.allSatisfy { $0.allSatisfy(\.isFinite) }
+                check(set.sampleRate == 48_000 && set.classSlots.count == slotCount, "loaded at 48 kHz with 10 slots")
+                check(set.classSlots[slotIndex(.standard, .down)].count == 2
+                      && set.classSlots[slotIndex(.standard, .up)].count == 1
+                      && set.classSlots[slotIndex(.space, .down)].count == 1
+                      && set.classSlots[slotIndex(.enter, .down)].isEmpty,
+                      "slots: standard down 2, standard up 1, space down 1, enter down empty")
+                let len = set.samples.map(\.count).max() ?? 0
+                check(finite && peak <= 0.95 + 1e-6 && len > 0 && len <= 48_000,
+                      "samples finite, peak \(f(Double(peak), 3)) <= 0.95, longest \(len) frames (60 ms source, resampled & trimmed)")
+            }
+            let missing = PackInfo(id: "pack:missing", name: "Missing", url: root.appendingPathComponent("nope"),
+                                   format: .keyclack)
+            do {
+                _ = try PackLibrary.load(missing, sampleRate: 48_000)
+                check(false, "missing pack throws")
+            } catch {
+                check(!(error.localizedDescription.isEmpty), "missing pack throws: \(error.localizedDescription)")
+            }
+        } catch {
+            check(false, "native pack round trip threw: \(error.localizedDescription)")
+        }
+    }
+
+    section("selftest: AudioEngine offline (real trigger -> mixer -> bank retirement)")
+    do {
+        let engine = AudioEngine()
+        engine.masterVolume = 1
+        check(engine.beginOfflineRendering(), "beginOfflineRendering")
+        engine.load(renderBuiltIn(BuiltInProfiles.defaultID, rate: engine.sampleRate))
+        let n = 64
+        let L = UnsafeMutablePointer<Float>.allocate(capacity: n), R = UnsafeMutablePointer<Float>.allocate(capacity: n)
+        defer { L.deallocate(); R.deallocate() }
+        for _ in 0..<100 { engine.renderOffline(left: L, right: R, frames: UInt32(n)) }
+        engine.trigger(keyCode: 0, direction: .down, queue: KC_QUEUE_INPUT)
+        engine.renderOffline(left: L, right: R, frames: UInt32(n))
+        var energy: Float = 0
+        for i in 0..<n { energy += L[i] * L[i] + R[i] * R[i] }
+        let s1 = engine.stats()
+        check(s1.triggers_started == 1 && energy > 0, "trigger plays in the next cycle (energy \(String(format: "%.2e", energy)))")
+        var v = Voicing(); v.keyUpSounds = false
+        engine.setVoicing(v)
+        engine.trigger(keyCode: 0, direction: .up, queue: KC_QUEUE_INPUT)
+        engine.renderOffline(left: L, right: R, frames: UInt32(n))
+        check(engine.stats().triggers_started == 1, "key-up suppressed when Voicing.keyUpSounds is false")
+        engine.load(renderBuiltIn("blue", rate: engine.sampleRate))
+        check(engine.collectRetiredBanks() == 1, "old bank waits for the render thread")
+        for _ in 0..<8 { engine.renderOffline(left: L, right: R, frames: UInt32(n)) }
+        check(engine.collectRetiredBanks() == 0, "old bank freed after its fade (8 cycles)")
+        check(engine.loadedSetID == "builtin:blue", "loadedSetID \(engine.loadedSetID ?? "nil")")
+        engine.endOfflineRendering()
+        engine.trigger(keyCode: 0, direction: .down, queue: KC_QUEUE_INPUT)
+        check(engine.stats().triggers_dropped_queue_full == 0, "trigger on a stopped engine is ignored")
+    }
+}
+
+/// 16-bit mono PCM WAV with a decaying sine burst.
+func writeTestWAV(_ url: URL, hz: Double, rate: Int, ms: Double) throws {
+    let n = Int(Double(rate) * ms / 1000)
+    var pcm = Data(capacity: n * 2)
+    for i in 0..<n {
+        let t = Double(i) / Double(rate)
+        let v = 0.6 * sin(2 * .pi * hz * t) * exp(-t * 60)
+        var s = Int16(max(-32767, min(32767, v * 32767))).littleEndian
+        withUnsafeBytes(of: &s) { pcm.append(contentsOf: $0) }
+    }
+    var d = Data()
+    func u32(_ x: UInt32) { var v = x.littleEndian; withUnsafeBytes(of: &v) { d.append(contentsOf: $0) } }
+    func u16(_ x: UInt16) { var v = x.littleEndian; withUnsafeBytes(of: &v) { d.append(contentsOf: $0) } }
+    d.append(contentsOf: Array("RIFF".utf8)); u32(UInt32(36 + pcm.count)); d.append(contentsOf: Array("WAVE".utf8))
+    d.append(contentsOf: Array("fmt ".utf8)); u32(16); u16(1); u16(1); u32(UInt32(rate)); u32(UInt32(rate * 2)); u16(2); u16(16)
+    d.append(contentsOf: Array("data".utf8)); u32(UInt32(pcm.count)); d.append(pcm)
+    try d.write(to: url)
+}
+
+// MARK: - Bench
+
+func bench() {
+    section("bench: kc_mixer_render, 64-frame cycles @ 48 kHz, 48 voices kept active")
+    let set = renderBuiltIn(BuiltInProfiles.defaultID, rate: 48_000)
+    let bank = SoundBank(set: set, targetRate: 48_000)
+    let budgetNs = 64.0 / 48_000 * 1e9
+    for jitter in [false, true] {
+        guard let m = kc_mixer_create(48, 256, 48_000) else { check(false, "kc_mixer_create"); return }
+        kc_mixer_set_rendering(m, true)
+        _ = kc_mixer_set_bank(m, bank.bank)
+        kc_mixer_set_master_gain(m, 0.5)
+        let L = UnsafeMutablePointer<Float>.allocate(capacity: 64), R = UnsafeMutablePointer<Float>.allocate(capacity: 64)
+        var rng = Rng(42)
+        let count = Int(bank.bank.pointee.count)
+        var times: [Double] = []
+        times.reserveCapacity(20_000)
+        var voiceSum = 0
+        for cycle in 0..<22_000 {
+            let active = Int(kc_mixer_get_stats(m).active_voices)
+            if active < 48 {
+                for _ in 0..<(48 - active) {
+                    let rate: Float = jitter ? 1 + (rng.unit() + rng.unit() - 1) * 0.02 : 1
+                    _ = kc_mixer_push(m, KC_QUEUE_INPUT,
+                                      kc_trigger(sample_index: UInt32(rng.int(count)), gain: 0.3,
+                                                 pan: rng.unit() * 1.2 - 0.6, rate: rate))
+                }
+            }
+            let t0 = ticks()
+            kc_mixer_render(m, L, R, 64)
+            let dt = nanos(ticks() - t0)
+            if cycle >= 2_000 {          // skip warm-up
+                times.append(dt)
+                voiceSum += Int(kc_mixer_get_stats(m).active_voices)
+            }
+        }
+        times.sort()
+        let mean = times.reduce(0, +) / Double(times.count)
+        let st = kc_mixer_get_stats(m)
+        print("  \(jitter ? "pitch jitter (interpolated)" : "rate 1.0 (unity path)      "): "
+              + "mean \(f(mean, 0)) ns, median \(f(percentile(times, 0.5), 0)) ns, p99 \(f(percentile(times, 0.99), 0)) ns, "
+              + "max \(f(times.last!, 0)) ns  = \(f(mean / budgetNs * 100, 3))% of the \(f(budgetNs / 1000, 2)) µs budget "
+              + "(avg voices \(f(Double(voiceSum) / Double(times.count), 1)), stolen \(st.voices_stolen))")
+        check(mean < budgetNs * 0.05, "mean render cost < 5% of budget")
+        kc_mixer_set_rendering(m, false)
+        kc_mixer_destroy(m)
+        L.deallocate(); R.deallocate()
+    }
+
+    section("bench: SwitchSynth.render per profile (6 variants per slot)")
+    for p in BuiltInProfiles.all {
+        var row = "  \(p.id.padding(toLength: 11, withPad: " ", startingAt: 0))"
+        for rate in [48_000.0, 96_000.0] {
+            var best = Double.infinity
+            var bytes = 0
+            for _ in 0..<3 {
+                let t0 = ticks()
+                let s = SwitchSynth.render(p, sampleRate: rate)
+                best = min(best, nanos(ticks() - t0) / 1e6)
+                bytes = s.sampleBytes
+            }
+            row += "  \(Int(rate / 1000)) kHz: \(f(best, 1).leftPad(5)) ms (\(f(Double(bytes) / 1_048_576, 2)) MB)"
+            if rate == 96_000 { check(best < 300, "\(p.id) renders in < 300 ms at 96 kHz") }
+        }
+        print(row)
+    }
+
+    section("bench: AudioEngine.trigger() on the calling thread")
+    do {
+        let engine = AudioEngine()
+        engine.masterVolume = 0
+        engine.beginOfflineRendering()
+        engine.load(set)
+        let L = UnsafeMutablePointer<Float>.allocate(capacity: 64), R = UnsafeMutablePointer<Float>.allocate(capacity: 64)
+        defer { L.deallocate(); R.deallocate() }
+        let keys: [UInt16] = [0, 1, 2, 3, 49, 36, 51, 56, 12, 13, 14, 15]
+        var total = 0.0
+        var calls = 0
+        var batches: [Double] = []
+        for round in 0..<10_000 {
+            let t0 = ticks()
+            for i in 0..<128 {
+                let k = keys[(round + i) % keys.count]
+                engine.trigger(keyCode: k, direction: (i & 1) == 0 ? .down : .up, queue: KC_QUEUE_INPUT)
+            }
+            let dt = nanos(ticks() - t0)
+            if round >= 500 { total += dt; calls += 128; batches.append(dt / 128) }
+            engine.renderOffline(left: L, right: R, frames: 64)   // drain the ring (not timed)
+        }
+        engine.endOfflineRendering()
+        batches.sort()
+        let st = engine.stats()
+        print("  \(calls) calls: mean \(f(total / Double(calls), 1)) ns/call, "
+              + "median batch \(f(percentile(batches, 0.5), 1)) ns/call, p99 batch \(f(percentile(batches, 0.99), 1)) ns/call "
+              + "(started \(st.triggers_started), queue-full drops \(st.triggers_dropped_queue_full))")
+        check(total / Double(calls) < 1_000, "trigger() < 1 µs per call")
+        check(st.triggers_dropped_queue_full == 0, "no queue-full drops at 128 triggers per cycle")
+    }
+}
+
+extension String {
+    func leftPad(_ n: Int) -> String { count >= n ? self : String(repeating: " ", count: n - count) + self }
+}
+
+// MARK: - Memory
+
+func memory() {
+    section("memory: 2,000,000 keystrokes + 300 pack swaps through AudioEngine (offline render)")
+    let baseline = physFootprint()
+    let engine = AudioEngine()
+    engine.masterVolume = 0.7
+    guard engine.beginOfflineRendering() else { check(false, "beginOfflineRendering"); return }
+    let rate = engine.sampleRate
+    let profiles = BuiltInProfiles.all.map(\.id)
+    let L = UnsafeMutablePointer<Float>.allocate(capacity: 64), R = UnsafeMutablePointer<Float>.allocate(capacity: 64)
+    defer { L.deallocate(); R.deallocate() }
+    var rng = Rng(7)
+    var swaps = 0
+    var maxRetiring = 0
+
+    func swapPack(_ id: String) {
+        autoreleasepool {
+            engine.load(renderBuiltIn(id, rate: rate))   // render -> bank -> publish; SoundSet dropped here
+        }
+        swaps += 1
+    }
+
+    /// Types `n` keystrokes (down + up each) at `perCycle` keystrokes per
+    /// 64-frame cycle, swapping packs every `swapEvery` keystrokes.
+    func type(_ n: Int, perCycle: Int, swapEvery: Int, onProgress: ((Int) -> Void)? = nil) {
+        var done = 0
+        var sinceSwap = 0
+        var nextMark = n / 4
+        while done < n {
+            for _ in 0..<perCycle {
+                let r = rng.int(140)
+                let code = UInt16(r < 128 ? r : 200 + r)      // ~9% unknown codes
+                engine.trigger(keyCode: code, direction: .down, queue: KC_QUEUE_INPUT)
+                engine.trigger(keyCode: code, direction: .up, queue: KC_QUEUE_INPUT)
+            }
+            engine.renderOffline(left: L, right: R, frames: 64)
+            maxRetiring = max(maxRetiring, engine.collectRetiredBanks())
+            done += perCycle
+            sinceSwap += perCycle
+            if sinceSwap >= swapEvery {
+                sinceSwap = 0
+                swapPack(profiles[swaps % profiles.count])
+            }
+            if let cb = onProgress, done >= nextMark {
+                cb(done)
+                nextMark += n / 4
+            }
+        }
+    }
+
+    // Warm-up: every profile once (so malloc has seen every bank size),
+    // plus enough typing to touch every code path.
+    for id in profiles { swapPack(id) }
+    type(40_000, perCycle: 4, swapEvery: 10_000)
+    for _ in 0..<16 { engine.renderOffline(left: L, right: R, frames: 64) }
+    _ = engine.collectRetiredBanks()
+    let warm = physFootprint()
+    let swapsBefore = swaps
+    print("  baseline (before engine)      \(mb(baseline))")
+    print("  after warm-up                 \(mb(warm))  (\(kbDelta(baseline, warm)) vs baseline; \(swapsBefore) swaps, 40k keystrokes)")
+
+    // Phase A: typing only, one bank. The hot path allocates nothing, so the
+    // footprint must not move at all (one 16 KB page of slack).
+    let typingStart = physFootprint()
+    type(1_000_000, perCycle: 4, swapEvery: Int.max)
+    let typingEnd = physFootprint()
+    print("  typing only, 1,000,000 keys   \(mb(typingEnd))  (\(kbDelta(typingStart, typingEnd)) vs before)")
+    check(Int64(typingEnd) - Int64(typingStart) <= 16 * 1024,
+          "typing alone does not grow the footprint (\(kbDelta(typingStart, typingEnd)))")
+
+    // Phase B: 2,000,000 keystrokes with 300 pack swaps spread through them.
+    let statsBefore = engine.stats()
+    let total = 2_000_000
+    let swapEvery = (total / 300 / 4) * 4      // a multiple of perCycle, so exactly >= 300 swaps happen
+    var samples: [(Int, UInt64)] = []
+    let t0 = ticks()
+    type(total, perCycle: 4, swapEvery: swapEvery) { done in
+        let fp = physFootprint()
+        samples.append((done, fp))
+        print("  after \(String(done).leftPad(9)) keystrokes   \(mb(fp))  (\(kbDelta(warm, fp)) vs warm-up)")
+    }
+    for _ in 0..<16 { engine.renderOffline(left: L, right: R, frames: 64) }
+    let left = engine.collectRetiredBanks()
+    let secs = nanos(ticks() - t0) / 1e9
+    let end = physFootprint()
+    let st = engine.stats()
+    engine.endOfflineRendering()
+    print("  end                           \(mb(end))  (\(kbDelta(warm, end)) vs warm-up)")
+    print("  \(swaps - swapsBefore) pack swaps, \(st.triggers_started - statsBefore.triggers_started) voices started, "
+          + "\(st.voices_stolen - statsBefore.voices_stolen) stolen, peak voices \(st.peak_active_voices), "
+          + "queue-full drops \(st.triggers_dropped_queue_full), bad index \(st.triggers_dropped_bad_index), "
+          + "max banks awaiting retirement \(maxRetiring), \(f(secs, 1)) s")
+    let maxGrowth = samples.map { Int64($0.1) - Int64(warm) }.max() ?? 0
+    check(swaps - swapsBefore >= 300, "at least 300 pack swaps (\(swaps - swapsBefore))")
+    check(left == 0, "every retired bank was freed")
+    check(Int64(end) - Int64(warm) <= 256 * 1024,
+          "growth after warm-up \(kbDelta(warm, end)) <= 256 KB (largest checkpoint \(String(format: "%+.1f KB", Double(maxGrowth) / 1024)))")
+    check(st.triggers_dropped_queue_full == 0, "no queue-full drops")
+}
+
+// MARK: - Latency
+
+func latency() {
+    section("latency: real default output device, 64-frame buffer, master volume 0 (silent)")
+    let engine = AudioEngine()
+    engine.masterVolume = 0          // silence: the mixer's master gain starts at 0 and stays there
+    engine.preferredBufferFrames = 64
+    var v = Voicing(); v.keyUpSounds = false
+    engine.setVoicing(v)
+    engine.load(renderBuiltIn(BuiltInProfiles.defaultID, rate: engine.sampleRate))
+    do {
+        try engine.start()
+    } catch {
+        check(false, "AudioEngine.start(): \(error.localizedDescription)")
+        return
+    }
+    defer { engine.stop() }
+    usleep(300_000)                  // let the I/O cycle settle
+    let r = engine.latencyReport()
+    let ms = { (frames: UInt32) in f(Double(frames) / r.sampleRate * 1000, 2) }
+    print("  device            \(r.deviceName)\(r.isBluetooth ? " (Bluetooth)" : "")")
+    print("  sample rate       \(f(r.sampleRate, 0)) Hz")
+    print("  buffer            \(r.bufferFrames) frames (\(ms(r.bufferFrames)) ms)")
+    print("  device latency    \(r.deviceLatencyFrames) frames (\(ms(r.deviceLatencyFrames)) ms)")
+    print("  safety offset     \(r.safetyOffsetFrames) frames (\(ms(r.safetyOffsetFrames)) ms)")
+    print("  stream latency    \(r.streamLatencyFrames) frames (\(ms(r.streamLatencyFrames)) ms)")
+    print("  total (report)    \(f(r.totalMilliseconds, 2)) ms  = (2 x buffer + device + safety + stream) / rate")
+    check(r.bufferFrames > 0 && r.sampleRate > 0, "latency report is populated")
+    check(r.bufferFrames <= 64 || r.isBluetooth, "buffer applied (64 requested, \(r.bufferFrames) in effect)")
+
+    // trigger -> render pickup. The mixer counts triggers_started when the
+    // render callback drains the ring at the top of a cycle, so spinning on
+    // that counter (a relaxed atomic read, ~ns) timestamps the consuming cycle.
+    var rng = Rng(99)
+    var pickups: [Double] = []
+    var cycles: [UInt64] = []
+    var missed = 0
+    for _ in 0..<300 {
+        usleep(useconds_t(3_000 + rng.int(9_000)))
+        let s0 = engine.stats()
+        let t0 = ticks()
+        engine.trigger(keyCode: 0, direction: .down, queue: KC_QUEUE_INPUT)
+        var got = false
+        while nanos(ticks() - t0) < 100_000_000 {
+            let s = engine.stats()
+            if s.triggers_started > s0.triggers_started {
+                pickups.append(nanos(ticks() - t0) / 1000)
+                cycles.append(s.render_cycles - s0.render_cycles)
+                got = true
+                break
+            }
+        }
+        if !got { missed += 1 }
+    }
+    pickups.sort()
+    let bufUs = Double(r.bufferFrames) / r.sampleRate * 1e6
+    let med = percentile(pickups, 0.5)
+    print("  trigger -> render pickup over \(pickups.count) presses (µs): min \(f(pickups.first ?? .nan)) "
+          + "median \(f(med)) p95 \(f(percentile(pickups, 0.95))) p99 \(f(percentile(pickups, 0.99))) "
+          + "max \(f(pickups.last ?? .nan))  (one buffer = \(f(bufUs)) µs; cycles elapsed max \(cycles.max() ?? 0))")
+    let outputMs = Double(r.bufferFrames + r.deviceLatencyFrames + r.safetyOffsetFrames + r.streamLatencyFrames)
+        / r.sampleRate * 1000
+    print("  after pickup the cycle reaches the speaker in (buffer + device + safety + stream) = \(f(outputMs, 2)) ms")
+    print("  estimated key -> sound (excl. HID/event-tap hop): median \(f(med / 1000 + outputMs, 2)) ms, "
+          + "worst \(f((pickups.last ?? 0) / 1000 + outputMs, 2)) ms")
+    check(missed == 0, "every trigger was picked up (\(missed) missed)")
+    check(med <= bufUs * 1.5 + 500, "median pickup <= 1.5 buffers + 0.5 ms")
+    let st = engine.stats()
+    check(st.triggers_dropped_bad_index == 0 && st.triggers_dropped_queue_full == 0, "no drops")
+}
+
+// MARK: - Previews
+
+func previews(_ dir: String) {
+    section("previews -> \(dir)")
+    let url = URL(fileURLWithPath: dir, isDirectory: true)
+    do {
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+    } catch {
+        check(false, "create \(dir): \(error.localizedDescription)")
+        return
+    }
+    let text = "the quick brown fox jumps over the lazy dog"
+    for p in BuiltInProfiles.all {
+        let out = url.appendingPathComponent("\(p.id).wav")
+        do {
+            let t0 = ticks()
+            try SwitchSynth.renderPreviewWAV(p, text: text, sampleRate: 48_000, to: out)
+            let size = (try? FileManager.default.attributesOfItem(atPath: out.path)[.size] as? Int) ?? 0
+            check(size > 44, "\(p.id).wav  \(size / 1024) KB in \(f(nanos(ticks() - t0) / 1e6, 0)) ms")
+        } catch {
+            check(false, "\(p.id): \(error.localizedDescription)")
+        }
+    }
+}
+
+// MARK: - Main
+
+var args = Array(CommandLine.arguments.dropFirst())
+var modes: [String] = []
+var previewDir: String?
+while !args.isEmpty {
+    let a = args.removeFirst()
+    switch a {
+    case "--selftest", "--bench", "--memory", "--latency": modes.append(a)
+    case "--previews":
+        guard !args.isEmpty else { fputs("--previews needs a directory\n", stderr); exit(64) }
+        previewDir = args.removeFirst()
+    case "-h", "--help":
+        print("usage: keyclack-bench [--selftest] [--bench] [--memory] [--latency] [--previews DIR]")
+        exit(0)
+    default:
+        fputs("unknown option \(a)\n", stderr)
+        exit(64)
+    }
+}
+if modes.isEmpty && previewDir == nil { modes = ["--selftest", "--bench", "--memory", "--latency"] }
+
+print("keyclack-bench  pid \(getpid())  footprint at start \(mb(physFootprint()))")
+for mode in modes {
+    switch mode {
+    case "--selftest": selftest()
+    case "--bench": bench()
+    case "--memory": memory()
+    case "--latency": latency()
+    default: break
+    }
+}
+if let dir = previewDir { previews(dir) }
+
+print("")
+if failures.isEmpty {
+    print("ALL CHECKS PASSED")
+    exit(0)
+} else {
+    print("\(failures.count) CHECK(S) FAILED:")
+    for f in failures { print("  - \(f)") }
+    exit(1)
+}

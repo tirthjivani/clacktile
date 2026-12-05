@@ -1,0 +1,582 @@
+// App wiring: settings -> engine, keyboard tap -> engine, sound loading,
+// the Input Monitoring permission flow, and the actions behind the menu.
+//
+// Threads involved:
+//  * main            - everything in this class unless marked otherwise.
+//  * event tap       - KeyboardMonitor's handler. Reads only `TapGate` and
+//                      calls `engine.trigger` (wait-free, no allocation).
+//  * loadQueue       - renders a built-in profile or decodes a pack into a
+//                      transient SoundSet, then hops back to main.
+//  * CoreAudio I/O   - inside AudioEngine/KeyclackDSP; never touched here.
+
+import AppKit
+import KeyclackCore
+import KeyclackDSP
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    let settings = Settings()
+    let engine = AudioEngine()
+
+    private let gate = TapGate()
+    private var monitor: KeyboardMonitor!
+    private var menuController: StatusMenuController!
+
+    // MARK: Observable state (read by StatusMenuController)
+
+    /// What is actually loaded in the engine right now (nil until the first
+    /// load finishes). Can differ from `settings.source` while a load runs.
+    private(set) var activeSource: SoundSource?
+    private(set) var activeName: String?
+    private(set) var isLoading = false
+    /// Last sound-loading failure, shown as a disabled item in the menu.
+    private(set) var loadErrorMessage: String?
+    /// Last audio-output failure (e.g. no output device), shown in the menu.
+    private(set) var engineErrorMessage: String?
+    /// True while sounds are enabled but the keyboard tap is not running
+    /// (Input Monitoring not granted yet, or revoked while running).
+    private(set) var needsInputPermission = false
+    /// Last result of PackLibrary.scan(), in menu order.
+    private(set) var packs: [PackInfo] = []
+
+    var isEnabled: Bool { settings.enabled }
+
+    // MARK: Private state
+
+    /// Serial: two quick selections never render concurrently (which would
+    /// briefly double the transient memory), and results arrive in order.
+    private let loadQueue = DispatchQueue(label: "dev.keyclack.sound-load", qos: .userInitiated)
+    /// Bumped for every load request; a finished load whose generation is not
+    /// the latest is discarded (the user picked something else meanwhile).
+    private var loadGeneration: UInt64 = 0
+    /// Reason of the load in flight, so a reload triggered by a device change
+    /// mid-load keeps the user's intent (preview, error clearing, alert).
+    private var pendingReason: LoadReason?
+    private var permissionTimer: Timer?
+    private var didRequestPermission = false
+
+    private enum LoadReason {
+        case launch          // initial load
+        case userPick        // explicit menu choice: preview + alert on failure
+        case formatChange    // device or sample rate changed
+        case packsReloaded   // "Reload Packs" while a pack is active
+        case fallback        // default profile after a failed pack
+    }
+
+    // MARK: - Lifecycle
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        engine.preferredBufferFrames = settings.bufferFrames
+        engine.masterVolume = settings.volume
+        engine.setVoicing(settings.voicing)
+        engine.onFormatChange = { [weak self] _ in
+            self?.audioFormatChanged()
+        }
+
+        monitor = KeyboardMonitor(handler: Self.makeKeyHandler(gate: gate, engine: engine))
+        monitor.onInvalidated = Self.makeInvalidationHandler(owner: self)
+
+        packs = PackLibrary.scan()
+        menuController = StatusMenuController(app: self)
+
+        // Load before starting audio: the bank is ready by the time the
+        // first keystroke arrives, and loading is independent of whether
+        // sounds are enabled (enabling later is then instant).
+        loadSource(settings.source, reason: .launch)
+        applyEnabledState()
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        stopPermissionPolling()
+        gate.set(enabled: false, playOnRepeat: false)
+        monitor?.stop()
+        engine.stop()
+    }
+
+    // MARK: - Tap-thread closures
+    //
+    // Built in nonisolated static functions on purpose: a closure literal
+    // written inside this @MainActor class would inherit main-actor
+    // isolation, and newer Swift runtimes may assert that such a closure
+    // really runs on the main thread. These two run on the tap thread.
+
+    /// The hot path: one call per key event, on the event-tap thread.
+    /// No Settings/UserDefaults, no allocation, no ObjC messaging.
+    nonisolated private static func makeKeyHandler(gate: TapGate, engine: AudioEngine) -> KeyboardMonitor.Handler {
+        return { keyCode, direction, isRepeat in
+            guard gate.shouldPlay(isRepeat: isRepeat) else { return }
+            engine.trigger(keyCode: keyCode, direction: direction, queue: KC_QUEUE_INPUT)
+        }
+    }
+
+    /// The tap can be invalidated from its own thread (e.g. permission
+    /// revoked); state changes always happen on main.
+    nonisolated private static func makeInvalidationHandler(owner: AppDelegate) -> () -> Void {
+        return { [weak owner] in
+            DispatchQueue.main.async {
+                owner?.inputMonitorInvalidated()
+            }
+        }
+    }
+
+    // MARK: - Enabled / audio / input
+
+    /// Brings engine, tap and gate in line with `settings.enabled`.
+    ///
+    /// Disabled means *off*: the audio unit is stopped (no render callbacks,
+    /// zero CPU) and the event tap is removed as well, so Keyclack is not in
+    /// the system's input path at all. Re-creating the tap on enable costs a
+    /// few milliseconds, once, which is a better trade than a tap that sees
+    /// every keystroke only to ignore it. The sound bank stays loaded so
+    /// enabling is instant and memory stays flat across toggles.
+    private func applyEnabledState() {
+        if settings.enabled {
+            startAudio()
+            startInput()
+        } else {
+            // Close the gate first so no trigger is queued into an engine that
+            // is about to stop (it would otherwise play stale on next start).
+            gate.set(enabled: false, playOnRepeat: settings.playOnRepeat)
+            stopPermissionPolling()
+            monitor.stop()
+            engine.stop()
+            needsInputPermission = false
+        }
+        updateGate()
+        menuController.refreshStatusItem()
+    }
+
+    private func startAudio() {
+        guard !engine.isRunning else { return }
+        do {
+            try engine.start()
+            engineErrorMessage = nil
+        } catch {
+            engineErrorMessage = "Audio output unavailable: \(error.localizedDescription)"
+        }
+    }
+
+    private func startInput() {
+        if monitor.isRunning {
+            needsInputPermission = false
+            stopPermissionPolling()
+            return
+        }
+        if !InputPermission.isGranted && !didRequestPermission {
+            // Shows the system prompt the first time; afterwards it is a
+            // no-op, and the menu item leads to System Settings instead.
+            didRequestPermission = true
+            InputPermission.request()
+        }
+        if monitor.start() {
+            needsInputPermission = false
+            stopPermissionPolling()
+        } else {
+            needsInputPermission = true
+            startPermissionPolling()
+        }
+    }
+
+    /// The gate only opens when sounds are enabled *and* the audio unit is
+    /// running, so a failed engine never accumulates queued triggers.
+    private func updateGate() {
+        gate.set(enabled: settings.enabled && engine.isRunning, playOnRepeat: settings.playOnRepeat)
+    }
+
+    private func inputMonitorInvalidated() {
+        monitor.stop()
+        guard settings.enabled else { return }
+        needsInputPermission = true
+        startPermissionPolling()
+        menuController.refreshStatusItem()
+    }
+
+    // MARK: Permission polling
+    //
+    // CGPreflightListenEventAccess() can keep answering "no" for the rest of
+    // the process's life after the user grants access, while creating the
+    // tap already works - so each tick simply tries to start the monitor.
+    // The timer exists only while the tap is down; once running it is gone
+    // and costs nothing.
+
+    private func startPermissionPolling() {
+        guard permissionTimer == nil else { return }
+        let timer = Timer(timeInterval: 1.5, target: self, selector: #selector(permissionTimerFired(_:)),
+                          userInfo: nil, repeats: true)
+        timer.tolerance = 0.3 // let the system coalesce wake-ups
+        // .common so it keeps firing while the menu is open (event tracking).
+        RunLoop.main.add(timer, forMode: .common)
+        permissionTimer = timer
+    }
+
+    private func stopPermissionPolling() {
+        permissionTimer?.invalidate()
+        permissionTimer = nil
+    }
+
+    @objc private func permissionTimerFired(_ timer: Timer) {
+        guard settings.enabled else {
+            stopPermissionPolling()
+            return
+        }
+        guard monitor.isRunning || monitor.start() else { return }
+        needsInputPermission = false
+        stopPermissionPolling()
+        menuController.refreshStatusItem()
+    }
+
+    // MARK: - Sound loading
+
+    private enum LoadPlan: Sendable {
+        case builtIn(SwitchProfile)
+        case pack(PackInfo)
+        case missingPack(String)
+    }
+
+    private struct LoadFailure: Error {
+        let message: String
+    }
+
+    private func loadSource(_ source: SoundSource, reason: LoadReason) {
+        loadGeneration &+= 1
+        let generation = loadGeneration
+        let rate = engine.sampleRate
+        let plan = resolve(source)
+        isLoading = true
+        pendingReason = reason
+
+        loadQueue.async { [weak self] in
+            // Off the main thread: synthesis or decoding takes up to a few
+            // hundred ms. Only value types cross back to main.
+            let result: Result<SoundSet, LoadFailure>
+            switch plan {
+            case .builtIn(let profile):
+                result = .success(SwitchSynth.render(profile, sampleRate: rate))
+            case .pack(let info):
+                do {
+                    result = .success(try PackLibrary.load(info, sampleRate: rate))
+                } catch {
+                    result = .failure(LoadFailure(message: error.localizedDescription))
+                }
+            case .missingPack:
+                result = .failure(LoadFailure(message: "The pack folder is missing or unreadable."))
+            }
+            DispatchQueue.main.async {
+                self?.finishLoad(result, source: source, generation: generation, reason: reason)
+            }
+        }
+    }
+
+    /// Main thread. Maps a source to something the load queue can render
+    /// without touching main-thread state.
+    private func resolve(_ source: SoundSource) -> LoadPlan {
+        switch source {
+        case .builtIn(let id):
+            let profile = BuiltInProfiles.profile(id: id)
+                ?? BuiltInProfiles.profile(id: BuiltInProfiles.defaultID)
+                ?? BuiltInProfiles.all[0]
+            return .builtIn(profile)
+        case .pack:
+            let key = source.storageKey
+            if let info = packs.first(where: { $0.id == key }) {
+                return .pack(info)
+            }
+            // Maybe added since the last scan.
+            packs = PackLibrary.scan()
+            if let info = packs.first(where: { $0.id == key }) {
+                return .pack(info)
+            }
+            return .missingPack(key)
+        }
+    }
+
+    private func finishLoad(_ result: Result<SoundSet, LoadFailure>, source: SoundSource,
+                            generation: UInt64, reason: LoadReason) {
+        // A newer request superseded this one; dropping the set here frees
+        // it immediately.
+        guard generation == loadGeneration else { return }
+
+        switch result {
+        case .success(let set):
+            if set.sampleRate != engine.sampleRate {
+                // The device rate changed while we were rendering. Render
+                // again at the new rate (onFormatChange may also request it;
+                // the generation counter collapses the duplicates).
+                loadSource(source, reason: reason)
+                return
+            }
+            engine.load(set)
+            isLoading = false
+            pendingReason = nil
+            activeSource = source
+            activeName = set.name
+            if reason == .userPick { loadErrorMessage = nil }
+            menuController.refreshStatusItem()
+            if reason == .userPick { playPreview() }
+
+        case .failure(let failure):
+            isLoading = false
+            pendingReason = nil
+            let name = displayName(for: source)
+            loadErrorMessage = "Couldn’t load “\(name)”: \(failure.message)"
+            let fallback = SoundSource.builtIn(BuiltInProfiles.defaultID)
+            // The menu must show what is actually playing, so the selection
+            // moves to the default profile (built-ins cannot fail to render,
+            // so this cannot loop).
+            settings.source = fallback
+            if source != fallback {
+                loadSource(fallback, reason: .fallback)
+            }
+            menuController.refreshStatusItem()
+            if reason == .userPick {
+                showAlert(title: "Couldn’t load “\(name)”",
+                          message: "\(failure.message)\n\nKeyclack switched back to \(displayName(for: fallback)).",
+                          style: .warning)
+            }
+        }
+    }
+
+    private func audioFormatChanged() {
+        // A new device can make a previously failed start succeed.
+        if settings.enabled && !engine.isRunning {
+            startAudio()
+            updateGate()
+            menuController.refreshStatusItem()
+        }
+        // If a user pick is still loading, re-render it as that pick.
+        let reason: LoadReason = pendingReason == .userPick ? .userPick : .formatChange
+        loadSource(settings.source, reason: reason)
+    }
+
+    func displayName(for source: SoundSource) -> String {
+        switch source {
+        case .builtIn(let id):
+            return BuiltInProfiles.profile(id: id)?.name ?? id
+        case .pack:
+            let key = source.storageKey
+            if let info = packs.first(where: { $0.id == key }) { return info.name }
+            return String(key.dropFirst("pack:".count))
+        }
+    }
+
+    // MARK: - Previews (main thread, KC_QUEUE_UI)
+
+    /// Three keystrokes (two letters and a space) so a switch is heard in
+    /// context right after it loads.
+    private func playPreview() {
+        playKeys([0x00 /* A */, 0x02 /* D */, 0x31 /* space */], spacing: 0.13)
+    }
+
+    private func playKeys(_ keyCodes: [UInt16], spacing: TimeInterval) {
+        guard engine.isRunning else { return }
+        for (i, code) in keyCodes.enumerated() {
+            let t = Double(i) * spacing
+            DispatchQueue.main.asyncAfter(deadline: .now() + t) { [weak self] in
+                self?.previewTrigger(code, .down)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + t + 0.075) { [weak self] in
+                self?.previewTrigger(code, .up)
+            }
+        }
+    }
+
+    private func previewTrigger(_ code: UInt16, _ direction: KeyDirection) {
+        guard engine.isRunning else { return }
+        engine.trigger(keyCode: code, direction: direction, queue: KC_QUEUE_UI)
+    }
+
+    // MARK: - Menu actions
+
+    func setEnabled(_ enabled: Bool) {
+        guard enabled != settings.enabled else { return }
+        settings.enabled = enabled
+        applyEnabledState()
+    }
+
+    /// Live, every slider movement.
+    func volumeChanged(_ value: Float) {
+        engine.masterVolume = value
+        settings.volume = value
+    }
+
+    /// Slider released: one keystroke at the new level.
+    func volumeCommitted(_ value: Float) {
+        volumeChanged(value)
+        playKeys([0x28 /* K */], spacing: 0)
+    }
+
+    func select(_ source: SoundSource) {
+        settings.source = source
+        if source == activeSource && !isLoading {
+            // Re-picking the active sound: nothing to load, just let the
+            // user hear it.
+            loadErrorMessage = nil
+            playPreview()
+            return
+        }
+        loadSource(source, reason: .userPick)
+    }
+
+    /// Re-scans the packs folder. Returns true if the list changed (the menu
+    /// rebuilds its pack section only then).
+    @discardableResult
+    func rescanPacks() -> Bool {
+        let scanned = PackLibrary.scan()
+        guard scanned != packs else { return false }
+        packs = scanned
+        return true
+    }
+
+    /// "Reload Packs": rescan and, if a pack is playing, re-read it from disk
+    /// (the user may have edited its files).
+    func reloadPacks() {
+        rescanPacks()
+        if case .pack = settings.source {
+            loadSource(settings.source, reason: .packsReloaded)
+        }
+    }
+
+    func openPacksFolder() {
+        // PackLibrary.directory creates the folder on access.
+        NSWorkspace.shared.open(PackLibrary.directory)
+    }
+
+    func showPackHelp() {
+        let folder = (PackLibrary.directory.path as NSString).abbreviatingWithTildeInPath
+        showAlert(
+            title: "Adding sound packs",
+            message: """
+            Keyclack loads custom packs from:
+            \(folder)
+
+            Each pack is one folder inside it.
+
+            • Mechvibes packs: unzip the pack so its folder (with config.json and \
+            the audio files) sits directly in the Packs folder. Single-file and \
+            multi-file Mechvibes packs both work.
+            • Keyclack packs: a folder of your own recordings laid out as \
+            described in docs/SOUND_PACKS.md in the Keyclack source.
+
+            After adding or editing files, choose Reload Packs.
+            """,
+            style: .informational)
+    }
+
+    func updateVoicing(_ change: (inout Voicing) -> Void) {
+        var v = settings.voicing
+        change(&v)
+        settings.voicing = v
+        engine.setVoicing(v)
+    }
+
+    func setPlayOnRepeat(_ on: Bool) {
+        settings.playOnRepeat = on
+        updateGate()
+    }
+
+    func setBufferFrames(_ frames: UInt32) {
+        settings.bufferFrames = frames
+        engine.preferredBufferFrames = settings.bufferFrames
+    }
+
+    func setLaunchAtLogin(_ on: Bool) {
+        do {
+            let state = try LoginItem.setEnabled(on)
+            if on && state == .requiresApproval {
+                promptLoginItemApproval()
+            }
+        } catch {
+            showAlert(title: "Couldn’t change Launch at Login",
+                      message: error.localizedDescription, style: .warning)
+        }
+    }
+
+    func promptLoginItemApproval() {
+        let response = showAlert(
+            title: "Allow Keyclack to open at login",
+            message: "macOS needs your approval. Turn Keyclack on in System Settings > General > Login Items.",
+            style: .informational,
+            buttons: ["Open Login Items", "Later"])
+        if response == .alertFirstButtonReturn {
+            LoginItem.openSystemSettings()
+        }
+    }
+
+    func grantInputMonitoring() {
+        if !didRequestPermission {
+            didRequestPermission = true
+            InputPermission.request()
+        }
+        InputPermission.openSystemSettings()
+        startPermissionPolling()
+    }
+
+    /// Relaunches the app bundle. Some macOS versions only honour a fresh
+    /// Input Monitoring grant in a new process.
+    func relaunch() {
+        let bundleURL = Bundle.main.bundleURL
+        let task = Process()
+        if bundleURL.pathExtension == "app" {
+            // Wait for this process to exit before opening the new instance,
+            // so two copies never run (and tap the keyboard) at once. The
+            // shell outlives us; pid and path go in as arguments, not
+            // interpolated into the script.
+            task.executableURL = URL(fileURLWithPath: "/bin/sh")
+            task.arguments = [
+                "-c",
+                "while /bin/kill -0 \"$1\" 2>/dev/null; do /bin/sleep 0.1; done; exec /usr/bin/open -n \"$2\"",
+                "keyclack-relaunch",
+                String(ProcessInfo.processInfo.processIdentifier),
+                bundleURL.path,
+            ]
+        } else if let executable = Bundle.main.executableURL {
+            // Bare binary (swift run): start a new copy directly.
+            task.executableURL = executable
+        } else {
+            return
+        }
+        do {
+            try task.run()
+        } catch {
+            showAlert(title: "Couldn’t relaunch Keyclack",
+                      message: "\(error.localizedDescription)\n\nQuit and open Keyclack again manually.",
+                      style: .warning)
+            return
+        }
+        NSApp.terminate(nil)
+    }
+
+    func showAbout() {
+        activateApp()
+        NSApp.orderFrontStandardAboutPanel(options: [
+            .credits: NSAttributedString(
+                string: "Mechanical keyboard sounds, played the instant you type.",
+                attributes: [.font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize),
+                             .foregroundColor: NSColor.secondaryLabelColor]),
+        ])
+    }
+
+    // MARK: - Alerts
+
+    /// An accessory app is never frontmost by itself, so activate first or
+    /// the alert opens behind the user's current window.
+    @discardableResult
+    private func showAlert(title: String, message: String, style: NSAlert.Style,
+                           buttons: [String] = ["OK"]) -> NSApplication.ModalResponse {
+        activateApp()
+        let alert = NSAlert()
+        alert.alertStyle = style
+        alert.messageText = title
+        alert.informativeText = message
+        for b in buttons { alert.addButton(withTitle: b) }
+        return alert.runModal()
+    }
+
+    private func activateApp() {
+        if #available(macOS 14.0, *) {
+            NSApp.activate()
+        } else {
+            NSApp.activate(ignoringOtherApps: true)
+        }
+    }
+}

@@ -1,0 +1,9 @@
+# SwiftPM build products and caches
+.build/
+.swiftpm/
+
+# App bundle, icon and other outputs of scripts/build-app.sh
+build/
+
+# macOS
+.DS_Store
