@@ -114,6 +114,15 @@ public enum PackLibrary {
         return packs
     }
 
+    /// Removes leftover `.tmp-*` files (older than two conversion timeouts)
+    /// and `.wav` conversions unused for 30 days from `directory`. Returns how
+    /// many files were removed. The loader runs the same sweep after every
+    /// conversion, so the app never needs to call this.
+    @discardableResult
+    public static func pruneConversionCache(in directory: URL, now: Date = Date()) -> Int {
+        FFmpeg.pruneCache(in: directory, keeping: [], samePathPrefix: nil, now: now)
+    }
+
     /// Decodes a pack into a SoundSet at `sampleRate`. Background queue only.
     public static func load(_ pack: PackInfo, sampleRate: Double) throws -> SoundSet {
         guard sampleRate.isFinite, sampleRate >= 8_000, sampleRate <= 768_000 else {
@@ -285,7 +294,10 @@ enum KeyclackNativePack {
         var builder = SoundSetBuilder(sampleRate: sampleRate)
         var classSlots = [[Int]](repeating: [], count: KeyClass.count * KeyDirection.count)
         for (file, cls, dir) in audio {
-            let reader = try AudioDecode.Reader(url: folder.appendingPathComponent(file))
+            // Same containment rule as Mechvibes packs: a symlink leading out
+            // of the folder, or a non-regular file, is skipped.
+            guard let url = MechvibesPack.resolve(file, in: folder) else { continue }
+            let reader = try AudioDecode.Reader(url: url)
             guard let clip = try AudioDecode.clip(from: reader, startMs: nil, durationMs: nil,
                                                   targetRate: sampleRate) else { continue } // silent file
             let index = try builder.append(clip, key: file)

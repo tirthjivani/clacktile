@@ -93,7 +93,9 @@ public final class SoundBank {
         // system at once, so a pack swap leaves no freed-but-cached megabyte
         // in malloc's large-allocation cache and the footprint returns to
         // exactly where it was. Anonymous pages arrive zeroed and are touched
-        // right below by the copy, so the render thread never faults on them.
+        // right below by the copy (no first-touch fault); wireRealtimeMemory()
+        // then mlocks them so idle-time compression or swap cannot page them
+        // out between keystrokes.
         let mapBytes = Self.roundToPages(max(totalFrames, 1) * MemoryLayout<Float>.stride)
         guard let raw = mmap(nil, mapBytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0),
               raw != MAP_FAILED else {
@@ -177,6 +179,27 @@ public final class SoundBank {
         indexCount = flatCount
         indices = idx
         table = tbl
+        wireRealtimeMemory(lock: true)
+    }
+
+    /// Every block a keystroke reads: the samples, their descriptors and the
+    /// bank (render thread), and the index list and lookup table (tap thread).
+    private var wiredRanges: [(UnsafeRawPointer, Int)] {
+        [(UnsafeRawPointer(sampleData), sampleMapBytes),
+         (UnsafeRawPointer(samples), max(sampleCount, 1) * MemoryLayout<kc_sample>.stride),
+         (UnsafeRawPointer(bank), MemoryLayout<kc_bank>.stride),
+         (UnsafeRawPointer(indices), max(indexCount, 1) * MemoryLayout<UInt32>.stride),
+         (UnsafeRawPointer(table), Self.tableEntries * MemoryLayout<LookupEntry>.stride)]
+    }
+
+    /// A page that was touched once can still be compressed or swapped out
+    /// while the user is not typing; the first keystroke afterwards would then
+    /// fault on the I/O thread (tens of µs to ms, against a 1.3 ms deadline).
+    /// mlock keeps these pages resident. They are resident already, so the
+    /// footprint does not change; a failure (RLIMIT_MEMLOCK) only loses the
+    /// guarantee and is ignored. munlock happens before the memory is freed.
+    private func wireRealtimeMemory(lock: Bool) {
+        for (p, n) in wiredRanges { _ = lock ? mlock(p, n) : munlock(p, n) }
     }
 
     private static func roundToPages(_ bytes: Int) -> Int {
@@ -201,6 +224,7 @@ public final class SoundBank {
 
     deinit {
         // Everything is trivial (POD), so deallocate without deinitialize.
+        wireRealtimeMemory(lock: false)
         munmap(UnsafeMutableRawPointer(sampleData), sampleMapBytes)
         samples.deallocate()
         bank.deallocate()

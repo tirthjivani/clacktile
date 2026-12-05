@@ -42,17 +42,23 @@ public enum Resampler {
     /// Converts `input` (mono samples at `from` Hz) to `to` Hz.
     ///
     /// Output length is `round(input.count * to / from)` (at least 1 for a
-    /// non-empty input). Equal rates return the input unchanged (no copy:
+    /// non-empty input, at most `maxOutput`). Equal rates return the input unchanged (no copy:
     /// Swift arrays are copy-on-write). Invalid rates also return the input
     /// unchanged rather than trapping, because a bad device report must
-    /// never crash the app.
-    public static func resample(_ input: [Float], from: Double, to: Double) -> [Float] {
+    /// never crash the app. `maxOutput` caps the output length, so a caller
+    /// that keeps only a prefix never allocates or computes the rest (and the
+    /// length cannot overflow Int for absurd ratios).
+    public static func resample(_ input: [Float], from: Double, to: Double,
+                                maxOutput: Int = .max) -> [Float] {
         guard !input.isEmpty,
               from.isFinite, to.isFinite, from > 0, to > 0,
               from != to else { return input }
 
         let ratio = to / from
-        let outCount = max(1, Int((Double(input.count) * ratio).rounded()))
+        // Capped in Double before converting, so an absurd ratio cannot
+        // overflow Int (2^31 frames is far beyond any clip).
+        let cap = Double(min(max(maxOutput, 1), Int(Int32.max)))
+        let outCount = max(1, Int(min((Double(input.count) * ratio).rounded(), cap)))
         // Normalised cutoff relative to the *input* Nyquist.
         let cutoff = cutoffFraction * min(1.0, ratio)
         let table = kernelTable()

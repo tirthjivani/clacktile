@@ -56,18 +56,20 @@ struct SoundSetBuilder {
     /// so finishing never holds two copies of the pack's audio.
     mutating func finish(id: String, name: String, classSlots: [[Int]], keyOverrides: [Int: [Int]],
                          gain: Float) -> SoundSet {
+        // Peak over finite samples only: one Inf/NaN must not turn the shared
+        // scale into 0 (silencing every clip) or poison the bank with NaN.
         var peak: Float = 0
         for clip in samples {
-            for s in clip { peak = max(peak, abs(s)) }
+            for s in clip where s.isFinite { peak = max(peak, abs(s)) }
         }
         let g = max(0, gain.isFinite ? gain : 1)
         var scale = g
         if peak * g > Self.peakCeiling, peak > 0 { scale = Self.peakCeiling / peak }
-        if scale != 1 {
-            for i in samples.indices {
-                samples[i].withUnsafeMutableBufferPointer { buf in
-                    for j in buf.indices { buf[j] *= scale }
-                }
+        // Always one pass (load time only), so a non-finite sample can never
+        // reach the SoundBank even when scale == 1.
+        for i in samples.indices {
+            samples[i].withUnsafeMutableBufferPointer { buf in
+                for j in buf.indices { let v = buf[j]; buf[j] = v.isFinite ? v * scale : 0 }
             }
         }
         let set = SoundSet(id: id, name: name, sampleRate: sampleRate, samples: samples,

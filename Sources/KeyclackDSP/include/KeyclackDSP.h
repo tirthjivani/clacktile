@@ -37,6 +37,12 @@ typedef struct kc_trigger {
     float gain;            ///< linear, 0...4 (already includes per-press jitter)
     float pan;             ///< -1 (left) ... +1 (right), equal-power law
     float rate;            ///< playback-rate multiplier (pitch), 0.5...2.0; 1 = original
+    /// Low 32 bits of the bank generation `sample_index` was resolved against
+    /// (the value kc_mixer_set_bank returned). 0 = unchecked. A trigger tagged
+    /// with an older generation than the bank the mixer uses is dropped
+    /// (counted in triggers_dropped_bad_index), never started against the
+    /// wrong bank; one tagged with a newer generation waits for that bank.
+    uint32_t generation;
 } kc_trigger;
 
 /// A published set of samples. Caller-owned; immutable once published.

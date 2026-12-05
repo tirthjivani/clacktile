@@ -300,55 +300,76 @@ public final class KeyboardMonitor: @unchecked Sendable {
     private func handleFlagsChanged(_ event: CGEvent) {
         let code = Int(event.getIntegerValueField(.keyboardEventKeycode))
         let flags = event.flags.rawValue
-        let isDown: Bool
-
-        switch code {
-        case 56: // kVK_Shift
-            isDown = Self.sideIsDown(flags, side: Self.deviceLeftShift, otherSide: Self.deviceRightShift,
-                                     family: CGEventFlags.maskShift.rawValue)
-        case 60: // kVK_RightShift
-            isDown = Self.sideIsDown(flags, side: Self.deviceRightShift, otherSide: Self.deviceLeftShift,
-                                     family: CGEventFlags.maskShift.rawValue)
-        case 59: // kVK_Control
-            isDown = Self.sideIsDown(flags, side: Self.deviceLeftControl, otherSide: Self.deviceRightControl,
-                                     family: CGEventFlags.maskControl.rawValue)
-        case 62: // kVK_RightControl
-            isDown = Self.sideIsDown(flags, side: Self.deviceRightControl, otherSide: Self.deviceLeftControl,
-                                     family: CGEventFlags.maskControl.rawValue)
-        case 58: // kVK_Option
-            isDown = Self.sideIsDown(flags, side: Self.deviceLeftOption, otherSide: Self.deviceRightOption,
-                                     family: CGEventFlags.maskAlternate.rawValue)
-        case 61: // kVK_RightOption
-            isDown = Self.sideIsDown(flags, side: Self.deviceRightOption, otherSide: Self.deviceLeftOption,
-                                     family: CGEventFlags.maskAlternate.rawValue)
-        case 55: // kVK_Command
-            isDown = Self.sideIsDown(flags, side: Self.deviceLeftCommand, otherSide: Self.deviceRightCommand,
-                                     family: CGEventFlags.maskCommand.rawValue)
-        case 54: // kVK_RightCommand
-            isDown = Self.sideIsDown(flags, side: Self.deviceRightCommand, otherSide: Self.deviceLeftCommand,
-                                     family: CGEventFlags.maskCommand.rawValue)
-        case 63: // kVK_Function (fn / Globe): no sided bits; one key only.
-            isDown = flags & CGEventFlags.maskSecondaryFn.rawValue != 0
-        case 57: // kVK_CapsLock
+        if code == 57 { // kVK_CapsLock
             handleCapsLock(flags: flags)
             return
+        }
+        guard code >= 0 && code < Self.keyCodeLimit,
+              let direction = Self.modifierTransition(code: code, flags: flags,
+                                                      wasPressed: pressed[code] != 0) else { return }
+        pressed[code] = direction == .down ? 1 : 0
+        handler(UInt16(code), direction, false)
+    }
+
+    /// OR of the eight device-dependent (left/right) modifier bits.
+    public static let deviceSidedMask: UInt64 = 0x217F
+
+    /// What a flagsChanged for a sided modifier (or fn) means, given whether
+    /// the key was already marked pressed. nil = nothing to play (a repeated
+    /// release, or a code that is not a modifier). Pure and allocation-free;
+    /// public so keyclack-bench can test it without a real event tap.
+    ///
+    /// A flagsChanged names the key that changed, so a second "down" for a key
+    /// already marked pressed is never a no-op:
+    ///  * with left/right bits present (every normal HID keyboard), its
+    ///    release was missed (session switch, tap paused), so the press plays,
+    ///    as the keyDown branch does for a repeated non-repeat down;
+    ///  * without them, sideIsDown's fallback misread this key's release while
+    ///    the other side is still held (the family bit stays set), so it is an up.
+    public static func modifierTransition(code: Int, flags: UInt64,
+                                          wasPressed: Bool) -> KeyDirection? {
+        let isDown: Bool
+        switch code {
+        case 56: // kVK_Shift
+            isDown = sideIsDown(flags, side: Self.deviceLeftShift, otherSide: Self.deviceRightShift,
+                                family: CGEventFlags.maskShift.rawValue)
+        case 60: // kVK_RightShift
+            isDown = sideIsDown(flags, side: Self.deviceRightShift, otherSide: Self.deviceLeftShift,
+                                family: CGEventFlags.maskShift.rawValue)
+        case 59: // kVK_Control
+            isDown = sideIsDown(flags, side: Self.deviceLeftControl, otherSide: Self.deviceRightControl,
+                                family: CGEventFlags.maskControl.rawValue)
+        case 62: // kVK_RightControl
+            isDown = sideIsDown(flags, side: Self.deviceRightControl, otherSide: Self.deviceLeftControl,
+                                family: CGEventFlags.maskControl.rawValue)
+        case 58: // kVK_Option
+            isDown = sideIsDown(flags, side: Self.deviceLeftOption, otherSide: Self.deviceRightOption,
+                                family: CGEventFlags.maskAlternate.rawValue)
+        case 61: // kVK_RightOption
+            isDown = sideIsDown(flags, side: Self.deviceRightOption, otherSide: Self.deviceLeftOption,
+                                family: CGEventFlags.maskAlternate.rawValue)
+        case 55: // kVK_Command
+            isDown = sideIsDown(flags, side: Self.deviceLeftCommand, otherSide: Self.deviceRightCommand,
+                                family: CGEventFlags.maskCommand.rawValue)
+        case 54: // kVK_RightCommand
+            isDown = sideIsDown(flags, side: Self.deviceRightCommand, otherSide: Self.deviceLeftCommand,
+                                family: CGEventFlags.maskCommand.rawValue)
+        case 63: // kVK_Function (fn / Globe): no sided bits; one key only.
+            isDown = flags & CGEventFlags.maskSecondaryFn.rawValue != 0
         default:
             // flagsChanged also fires for non-modifier reasons (e.g. keycode 0
             // when a flag changes programmatically); nothing to play.
-            return
+            return nil
         }
 
-        // Deduplicate: a modifier down while already down (or up while up)
-        // is a repeated report, not a new physical transition.
         if isDown {
-            guard pressed[code] == 0 else { return }
-            pressed[code] = 1
-            handler(UInt16(code), .down, false)
-        } else {
-            guard pressed[code] != 0 else { return }
-            pressed[code] = 0
-            handler(UInt16(code), .up, false)
+            if wasPressed && code != 63 && flags & deviceSidedMask == 0 {
+                return .up   // fallback misread: this is the release
+            }
+            return .down     // new press, or a press after a missed release
         }
+        // An up while already up is a repeated report.
+        return wasPressed ? .up : nil
     }
 
     /// Is the modifier on `side` held, according to `flags`?

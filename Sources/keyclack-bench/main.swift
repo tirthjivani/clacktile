@@ -12,6 +12,7 @@
 // Everything runs on the main thread except where noted; the offline modes
 // make the bench play the part of the CoreAudio render thread.
 
+import CoreGraphics
 import Darwin
 import Foundation
 import KeyclackCore
@@ -59,6 +60,23 @@ func physFootprint() -> UInt64 {
         }
     }
     return kr == KERN_SUCCESS ? info.phys_footprint : 0
+}
+
+/// user_wired_count of the VM region holding `p` (0 if it cannot be read).
+func userWiredCount(_ p: UnsafeRawPointer?) -> Int {
+    guard let p else { return 0 }
+    var address = mach_vm_address_t(UInt(bitPattern: p))
+    var size: mach_vm_size_t = 0
+    var depth: natural_t = 1_000
+    var info = vm_region_submap_info_data_64_t()
+    var count = mach_msg_type_number_t(MemoryLayout<vm_region_submap_info_data_64_t>.size / MemoryLayout<natural_t>.size)
+    let kr = withUnsafeMutablePointer(to: &info) {
+        $0.withMemoryRebound(to: Int32.self, capacity: Int(count)) {
+            mach_vm_region_recurse(mach_task_self_, &address, &size, &depth, $0, &count)
+        }
+    }
+    guard kr == KERN_SUCCESS, address <= mach_vm_address_t(UInt(bitPattern: p)) else { return 0 }
+    return Int(info.user_wired_count)
 }
 
 func mb(_ bytes: UInt64) -> String { String(format: "%.2f MB", Double(bytes) / 1_048_576) }
@@ -184,6 +202,13 @@ func selftest() {
         let resampled = SoundBank(set: slow, targetRate: 48_000)
         let frames = resampled.bank.pointee.samples[0].frames
         check(frames == 480, "441 frames @ 44.1 kHz -> \(frames) frames @ 48 kHz (want 480)")
+
+        // The render thread's sample data must be wired (mlock), not merely
+        // touched once, so idle-time compression/swap cannot fault it later.
+        let dataWired = userWiredCount(resampled.bank.pointee.samples[0].data)
+        let descWired = userWiredCount(resampled.bank.pointee.samples)
+        check(dataWired > 0 && descWired > 0,
+              "sample data and descriptors are wired (user_wired_count \(dataWired), \(descWired))")
     }
 
     section("selftest: KeyLayout")
@@ -233,7 +258,7 @@ func selftest() {
             for _ in 0..<200 { kc_mixer_render(m, L, R, UInt32(n)) }   // let the master gain settle at 1
 
             func impulse(pan: Float) -> (Float, Float, Bool) {
-                _ = kc_mixer_push(m, KC_QUEUE_INPUT, kc_trigger(sample_index: 0, gain: 1, pan: pan, rate: 1))
+                _ = kc_mixer_push(m, KC_QUEUE_INPUT, kc_trigger(sample_index: 0, gain: 1, pan: pan, rate: 1, generation: 0))
                 kc_mixer_render(m, L, R, UInt32(n))
                 var restZero = true
                 for i in 1..<n where L[i] != 0 || R[i] != 0 { restZero = false }
@@ -255,20 +280,52 @@ func selftest() {
             // but a keystroke pushed after restart and before the first render must.
             let before = kc_mixer_get_stats(m).triggers_started
             kc_mixer_set_rendering(m, false)
-            _ = kc_mixer_push(m, KC_QUEUE_INPUT, kc_trigger(sample_index: 0, gain: 1, pan: 0, rate: 1))
+            _ = kc_mixer_push(m, KC_QUEUE_INPUT, kc_trigger(sample_index: 0, gain: 1, pan: 0, rate: 1, generation: 0))
             kc_mixer_set_rendering(m, true)
             kc_mixer_render(m, L, R, UInt32(n))
             check(kc_mixer_get_stats(m).triggers_started == before && L[0] == 0,
                   "trigger queued across stop/start is discarded")
-            _ = kc_mixer_push(m, KC_QUEUE_INPUT, kc_trigger(sample_index: 0, gain: 1, pan: -1, rate: 1))
+            _ = kc_mixer_push(m, KC_QUEUE_INPUT, kc_trigger(sample_index: 0, gain: 1, pan: -1, rate: 1, generation: 0))
             kc_mixer_render(m, L, R, UInt32(n))
             check(kc_mixer_get_stats(m).triggers_started == before + 1 && L[0] == 0.25,
                   "trigger pushed after restart plays in the first cycle")
 
             // Bad index is counted, not played.
-            _ = kc_mixer_push(m, KC_QUEUE_INPUT, kc_trigger(sample_index: 5, gain: 1, pan: 0, rate: 1))
+            _ = kc_mixer_push(m, KC_QUEUE_INPUT, kc_trigger(sample_index: 5, gain: 1, pan: 0, rate: 1, generation: 0))
             kc_mixer_render(m, L, R, UInt32(n))
             check(kc_mixer_get_stats(m).triggers_dropped_bad_index == 1, "out-of-range sample index is counted as bad")
+
+            // Bank-generation tag: a trigger resolved against bank 1 but drained
+            // after bank 2 was adopted must not play bank 2's sample; one tagged
+            // with a bank not adopted yet waits for it instead of being dropped.
+            let data2 = UnsafeMutablePointer<Float>.allocate(capacity: n)
+            data2.initialize(repeating: 0, count: n)
+            data2[0] = 0.5
+            defer { data2.deallocate() }
+            var sample2 = kc_sample(data: UnsafePointer(data2), frames: UInt32(n))
+            withUnsafePointer(to: &sample2) { sp2 in
+                var bank2 = kc_bank(samples: sp2, count: 1, generation: 0)
+                let s0 = kc_mixer_get_stats(m)
+                _ = kc_mixer_push(m, KC_QUEUE_INPUT, kc_trigger(sample_index: 0, gain: 1, pan: -1, rate: 1,
+                                                                generation: UInt32(truncatingIfNeeded: gen)))
+                let gen2 = kc_mixer_set_bank(m, &bank2)
+                kc_mixer_render(m, L, R, UInt32(n))
+                let s1 = kc_mixer_get_stats(m)
+                check(s1.triggers_started == s0.triggers_started
+                      && s1.triggers_dropped_bad_index == s0.triggers_dropped_bad_index + 1 && L[0] == 0,
+                      "trigger tagged with the previous bank is dropped after a swap (L[0] \(L[0]))")
+                _ = kc_mixer_push(m, KC_QUEUE_INPUT, kc_trigger(sample_index: 0, gain: 1, pan: -1, rate: 1,
+                                                                generation: UInt32(truncatingIfNeeded: gen2 + 1)))
+                kc_mixer_render(m, L, R, UInt32(n))
+                let s2 = kc_mixer_get_stats(m)
+                let gen3 = kc_mixer_set_bank(m, &bank)   // bank 1 again, as generation gen2 + 1
+                kc_mixer_render(m, L, R, UInt32(n))
+                let s3 = kc_mixer_get_stats(m)
+                check(gen3 == gen2 + 1 && s2.triggers_started == s1.triggers_started
+                      && s2.triggers_dropped_bad_index == s1.triggers_dropped_bad_index
+                      && s3.triggers_started == s2.triggers_started + 1 && L[0] == 0.25,
+                      "trigger tagged with a not-yet-adopted bank waits one cycle, then plays it")
+            }
             kc_mixer_set_rendering(m, false)
         }
     }
@@ -317,6 +374,154 @@ func selftest() {
         } catch {
             check(false, "native pack round trip threw: \(error.localizedDescription)")
         }
+    }
+
+    section("selftest: pack hardening (corrupt and hostile pack files)")
+    do {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory
+            .appendingPathComponent("keyclack-bench-hard-\(getpid())-\(UInt32.random(in: 0...UInt32.max))", isDirectory: true)
+        defer { try? fm.removeItem(at: root) }
+        func pack(_ name: String, config: String) throws -> (URL, PackInfo) {
+            let folder = root.appendingPathComponent(name, isDirectory: true)
+            try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+            try config.write(to: folder.appendingPathComponent("config.json"), atomically: true, encoding: .utf8)
+            return (folder, PackInfo(id: "pack:" + name, name: name, url: folder, format: .mechvibes))
+        }
+        // uiohook 30/31/32 = A/S/D = mac key codes 0/1/2.
+        let multi = #"{ "key_define_type": "multi", "defines": { "30": "a.caf", "31": "b.wav" } }"#
+        do {
+            // A CAF whose header claims 0.1 Hz (or 1e-300 Hz): before the
+            // range check this resampled to 31.7M frames (132 MB) or crashed.
+            for rate in [0.1, 1e-300] {
+                let (folder, info) = try pack("TinyRate\(rate)", config: multi)
+                try writeTestCAF(folder.appendingPathComponent("a.caf"), rate: rate,
+                                 samples: (0..<2_000).map { Float(sin(Double($0) * 0.3) * 0.5) })
+                try writeTestWAV(folder.appendingPathComponent("b.wav"), hz: 500, rate: 44_100, ms: 60)
+                let before = physFootprint()
+                let t0 = DispatchTime.now().uptimeNanoseconds
+                let set = try PackLibrary.load(info, sampleRate: 48_000)
+                let ms = Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e6
+                let grew = Int64(bitPattern: physFootprint() &- before)
+                check(set.keyOverrides[keyOverrideIndex(0, .down)] == nil
+                      && set.keyOverrides[keyOverrideIndex(1, .down)] != nil && ms < 1_000 && grew < 16 << 20,
+                      "CAF claiming \(rate) Hz is rejected; the rest of the pack loads (\(f(ms)) ms, \(kbDelta(before, before &+ UInt64(max(0, grew)))))")
+            }
+
+            // One float WAV with garbage magnitudes next to a normal clip: the
+            // good clip must keep its level and nothing non-finite may survive.
+            for garbage: Float in [1e30, .greatestFiniteMagnitude] {
+                let (folder, info) = try pack("Garbage\(garbage)",
+                                              config: #"{ "key_define_type": "multi", "defines": { "30": "a.wav", "31": "b.wav" } }"#)
+                try writeFloatWAV(folder.appendingPathComponent("a.wav"), rate: 44_100,
+                                  samples: (0..<2_000).map { $0 < 500 ? 0 : garbage })
+                try writeTestWAV(folder.appendingPathComponent("b.wav"), hz: 500, rate: 44_100, ms: 60)
+                let set = try PackLibrary.load(info, sampleRate: 48_000)
+                let finite = set.samples.allSatisfy { $0.allSatisfy(\.isFinite) }
+                let good = set.keyOverrides[keyOverrideIndex(1, .down)]?.first.map { set.samples[$0] } ?? []
+                let goodPeak = good.map { abs($0) }.max() ?? 0
+                check(finite && goodPeak > 0.1,
+                      "float file with \(garbage) samples does not mute the pack (finite \(finite), good clip peak \(f(Double(goodPeak), 3)))")
+            }
+
+            // A symlink inside the pack that leads outside it is refused; a
+            // link that stays inside still works.
+            do {
+                let outside = root.appendingPathComponent("outside", isDirectory: true)
+                try fm.createDirectory(at: outside, withIntermediateDirectories: true)
+                try writeTestWAV(outside.appendingPathComponent("secret.wav"), hz: 700, rate: 44_100, ms: 60)
+                let (folder, info) = try pack("Links", config:
+                    #"{ "key_define_type": "multi", "defines": { "30": "link/secret.wav", "31": "x.wav", "32": "in.wav" } }"#)
+                try writeTestWAV(folder.appendingPathComponent("b.wav"), hz: 500, rate: 44_100, ms: 60)
+                try fm.createSymbolicLink(atPath: folder.appendingPathComponent("link").path, withDestinationPath: "../outside")
+                try fm.createSymbolicLink(atPath: folder.appendingPathComponent("x.wav").path,
+                                          withDestinationPath: "../outside/secret.wav")
+                try fm.createSymbolicLink(atPath: folder.appendingPathComponent("in.wav").path, withDestinationPath: "b.wav")
+                let set = try PackLibrary.load(info, sampleRate: 48_000)
+                check(set.keyOverrides[keyOverrideIndex(0, .down)] == nil
+                      && set.keyOverrides[keyOverrideIndex(1, .down)] == nil
+                      && set.keyOverrides[keyOverrideIndex(2, .down)] != nil,
+                      "symlinks escaping the pack are refused, an in-pack link still loads")
+            }
+
+            // Absurd slice times from JSON: 1e300 ms must mean "to the end",
+            // not an Int64 overflow (trap in debug, UB/silent key in release).
+            do {
+                let (folder, info) = try pack("HugeTimes", config:
+                    #"{ "key_define_type": "single", "sound": "s.wav", "defines": { "30": [0, 1e300], "31": [1e300, 10], "32": [0, 50] } }"#)
+                try writeTestWAV(folder.appendingPathComponent("s.wav"), hz: 500, rate: 44_100, ms: 60)
+                let set = try PackLibrary.load(info, sampleRate: 48_000)
+                check(set.keyOverrides[keyOverrideIndex(0, .down)] != nil
+                      && set.keyOverrides[keyOverrideIndex(1, .down)] == nil
+                      && set.keyOverrides[keyOverrideIndex(2, .down)] != nil,
+                      "duration 1e300 ms plays to the end of the file; start 1e300 ms is out of range")
+            }
+
+            // With ffmpeg installed, one corrupt .ogg in a multi pack only
+            // silences its own keys (it used to fail the whole pack).
+            if ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"].contains(where: fm.isExecutableFile(atPath:)) {
+                let (folder, info) = try pack("BadOgg",
+                                              config: #"{ "key_define_type": "multi", "defines": { "30": "c.ogg", "31": "b.wav" } }"#)
+                var rng = Rng(7)
+                try Data((0..<5_000).map { _ in UInt8(truncatingIfNeeded: rng.int(256)) })
+                    .write(to: folder.appendingPathComponent("c.ogg"))
+                try writeTestWAV(folder.appendingPathComponent("b.wav"), hz: 500, rate: 44_100, ms: 60)
+                let set = try PackLibrary.load(info, sampleRate: 48_000)
+                check(set.keyOverrides[keyOverrideIndex(0, .down)] == nil
+                      && set.keyOverrides[keyOverrideIndex(1, .down)] != nil,
+                      "corrupt .ogg (ffmpeg conversion fails) only silences its own key")
+            } else {
+                print("  skip  corrupt .ogg in a multi pack (ffmpeg not installed)")
+            }
+        } catch {
+            check(false, "pack hardening threw: \(error.localizedDescription)")
+        }
+
+        // Conversion cache sweep: leftovers from a crash and long-unused
+        // conversions go; fresh files stay.
+        do {
+            let cache = root.appendingPathComponent("cache", isDirectory: true)
+            try fm.createDirectory(at: cache, withIntermediateDirectories: true)
+            let now = Date()
+            let files: [(String, TimeInterval)] = [(".tmp-old.wav", 3_600), (".tmp-new.wav", 10),
+                                                   ("0000000000000001-0000000000000002.wav", 40 * 86_400),
+                                                   ("0000000000000003-0000000000000004.wav", 86_400)]
+            for (name, age) in files {
+                let url = cache.appendingPathComponent(name)
+                try Data([0]).write(to: url)
+                try fm.setAttributes([.modificationDate: now.addingTimeInterval(-age)], ofItemAtPath: url.path)
+            }
+            let removed = PackLibrary.pruneConversionCache(in: cache, now: now)
+            let left = Set(try fm.contentsOfDirectory(atPath: cache.path))
+            check(removed == 2 && left == [".tmp-new.wav", "0000000000000003-0000000000000004.wav"],
+                  "cache sweep removes a stale .tmp and a 40-day-unused conversion, keeps fresh files (\(left.sorted()))")
+        } catch {
+            check(false, "cache sweep threw: \(error.localizedDescription)")
+        }
+    }
+
+    section("selftest: modifier keys (flagsChanged state machine)")
+    do {
+        let shift = CGEventFlags.maskShift.rawValue, cmd = CGEventFlags.maskCommand.rawValue
+        let lShift: UInt64 = 0x2, rShift: UInt64 = 0x4, lCmd: UInt64 = 0x8
+        func t(_ code: Int, _ flags: UInt64, _ was: Bool) -> String {
+            switch KeyboardMonitor.modifierTransition(code: code, flags: flags, wasPressed: was) {
+            case .down?: return "down"
+            case .up?: return "up"
+            case nil: return "-"
+            }
+        }
+        check(t(56, shift | lShift, false) == "down" && t(56, shift | rShift, true) == "up" && t(56, 0, true) == "up"
+              && t(56, 0, false) == "-", "left shift down/up (also while right shift is held); repeated up ignored")
+        check(t(55, cmd | lCmd, true) == "down",
+              "Command down after a missed release still plays (side bits present)")
+        // No side bits (some virtual keyboards): L down, R down, L up (code 56,
+        // family bit still set by R), R up, L down again.
+        let seq = [t(56, shift, false), t(60, shift, false), t(56, shift, true), t(60, 0, true), t(56, shift, false)]
+        check(seq == ["down", "down", "up", "up", "down"],
+              "no side bits: shift rollover keeps every press and release (\(seq.joined(separator: " ")))")
+        check(t(63, CGEventFlags.maskSecondaryFn.rawValue, false) == "down" && t(0, shift, false) == "-",
+              "fn press; non-modifier flagsChanged plays nothing")
     }
 
     section("selftest: AudioEngine offline (real trigger -> mixer -> bank retirement)")
@@ -370,6 +575,34 @@ func writeTestWAV(_ url: URL, hz: Double, rate: Int, ms: Double) throws {
     try d.write(to: url)
 }
 
+/// Mono 32-bit float WAV (format 3), samples written as-is (may be garbage).
+func writeFloatWAV(_ url: URL, rate: Int, samples: [Float]) throws {
+    var d = Data()
+    func u32(_ x: UInt32) { var v = x.littleEndian; withUnsafeBytes(of: &v) { d.append(contentsOf: $0) } }
+    func u16(_ x: UInt16) { var v = x.littleEndian; withUnsafeBytes(of: &v) { d.append(contentsOf: $0) } }
+    let bytes = samples.count * 4
+    d.append(contentsOf: Array("RIFF".utf8)); u32(UInt32(36 + bytes)); d.append(contentsOf: Array("WAVE".utf8))
+    d.append(contentsOf: Array("fmt ".utf8)); u32(16); u16(3); u16(1); u32(UInt32(rate)); u32(UInt32(rate * 4)); u16(4); u16(32)
+    d.append(contentsOf: Array("data".utf8)); u32(UInt32(bytes))
+    for s in samples { u32(s.bitPattern) }
+    try d.write(to: url)
+}
+
+/// Mono float32 CAF with an arbitrary (possibly absurd) Float64 sample rate.
+func writeTestCAF(_ url: URL, rate: Double, samples: [Float]) throws {
+    var d = Data()
+    func be32(_ x: UInt32) { var v = x.bigEndian; withUnsafeBytes(of: &v) { d.append(contentsOf: $0) } }
+    func be64(_ x: UInt64) { var v = x.bigEndian; withUnsafeBytes(of: &v) { d.append(contentsOf: $0) } }
+    d.append(contentsOf: Array("caff".utf8)); d.append(contentsOf: [0, 1, 0, 0])   // version 1, flags 0
+    d.append(contentsOf: Array("desc".utf8)); be64(32)
+    be64(rate.bitPattern); d.append(contentsOf: Array("lpcm".utf8))
+    be32(1 | 2)                       // float, little-endian
+    be32(4); be32(1); be32(1); be32(32)
+    d.append(contentsOf: Array("data".utf8)); be64(UInt64(4 + samples.count * 4)); be32(0)
+    for s in samples { var v = s.bitPattern.littleEndian; withUnsafeBytes(of: &v) { d.append(contentsOf: $0) } }
+    try d.write(to: url)
+}
+
 // MARK: - Bench
 
 func bench() {
@@ -395,7 +628,7 @@ func bench() {
                     let rate: Float = jitter ? 1 + (rng.unit() + rng.unit() - 1) * 0.02 : 1
                     _ = kc_mixer_push(m, KC_QUEUE_INPUT,
                                       kc_trigger(sample_index: UInt32(rng.int(count)), gain: 0.3,
-                                                 pan: rng.unit() * 1.2 - 0.6, rate: rate))
+                                                 pan: rng.unit() * 1.2 - 0.6, rate: rate, generation: 0))
                 }
             }
             let t0 = ticks()

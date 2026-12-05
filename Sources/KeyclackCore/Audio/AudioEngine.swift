@@ -169,6 +169,10 @@ public final class AudioEngine: @unchecked Sendable {
         /// True while the audio unit is (about to be) rendering. Triggers
         /// pushed while false would sit in the ring and burst out on restart.
         var rendering: Bool
+        /// Low 32 bits of the generation of the bank `table`/`indices` belong
+        /// to; every trigger carries it so the mixer never pairs an index with
+        /// a different bank (see kc_trigger.generation).
+        var generation: UInt32
     }
 
     private let lock: os_unfair_lock_t
@@ -250,7 +254,8 @@ public final class AudioEngine: @unchecked Sendable {
         lock = .allocate(capacity: 1)
         lock.initialize(to: os_unfair_lock())
         hot = .allocate(capacity: 1)
-        hot.initialize(to: HotState(table: nil, indices: nil, voicing: Voicing(), rendering: false))
+        hot.initialize(to: HotState(table: nil, indices: nil, voicing: Voicing(), rendering: false,
+                                     generation: 0))
 
         let queues = Int(KC_QUEUE_COUNT.rawValue)
         rngState = .allocate(capacity: queues)
@@ -348,6 +353,7 @@ public final class AudioEngine: @unchecked Sendable {
         let generation = kc_mixer_set_bank(mixer, bank.bank)
         hot.pointee.table = UnsafePointer(bank.table)
         hot.pointee.indices = UnsafePointer(bank.indices)
+        hot.pointee.generation = UInt32(truncatingIfNeeded: generation)
         os_unfair_lock_unlock(lock)
 
         if let old = currentBank { retiring.append((old, currentGeneration)) }
@@ -396,11 +402,14 @@ public final class AudioEngine: @unchecked Sendable {
 
         // The push stays inside the lock (it is a few wait-free stores): once
         // setHotRendering(false) returns, no trigger can reach the ring any
-        // more, so nothing stale can be queued behind a stop, and a trigger
-        // can never pair an index from one bank with a push after load() has
-        // published the next one.
+        // more, so nothing stale can be queued behind a stop. The lock only
+        // orders this push before or after load()'s publish; it cannot stop
+        // the render thread from draining an older push after it adopted the
+        // newer bank. The generation tag is what keeps index and bank paired:
+        // the mixer drops a trigger resolved against an older bank.
         _ = kc_mixer_push(mixer, queue, kc_trigger(sample_index: sampleIndex, gain: gain,
-                                                   pan: pan, rate: rate))
+                                                   pan: pan, rate: rate,
+                                                   generation: state.generation))
         os_unfair_lock_unlock(lock)
     }
 

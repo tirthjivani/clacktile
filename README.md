@@ -1,13 +1,14 @@
 # Keyclack
 
 A native macOS menu-bar app that plays mechanical-keyboard switch sounds while
-you type, in the spirit of [Klack](https://tryklack.com/). Two goals shape the
+you type, in the spirit of [Klack](https://tryklack.com/). Three goals shape the
 whole design:
 
 - **Instant.** The sound should start as fast as the hardware allows, so it
   feels like the keyboard itself.
 - **Flat memory.** Once a sound loads, memory stays the same however long or
   fast you type.
+- **Simple.** A short menu: on/off, volume, eight sounds, your own packs.
 
 It is AppKit only (no SwiftUI, Combine or WebKit), with a real-time C mixer at
 its core. It needs macOS 13 or later and is built and tested on Apple Silicon.
@@ -166,7 +167,7 @@ defaults write dev.keyclack.Keyclack voicing.stereoWidth -float 0.8
 defaults write dev.keyclack.Keyclack playOnRepeat -bool true
 ```
 
-### Built-in switches
+### Built-in sounds
 
 The sounds are synthesised from physical models (keycap, stem, housing,
 case), not taken from recordings. So they are free to ship, and every key
@@ -199,7 +200,16 @@ Put pack folders in `~/Library/Application Support/Keyclack/Packs` (use
 the submenu. Mechvibes packs work as-is.
 The native Keyclack pack layout and the supported audio formats are described
 in [docs/SOUND_PACKS.md](docs/SOUND_PACKS.md). If a pack cannot be loaded, the
-menu shows why and Keyclack switches back to the default switch.
+menu shows why and Keyclack switches back to the default sound.
+
+Packs are treated as untrusted files. In a Mechvibes "multi" pack, a missing
+or broken file (including a corrupt `.ogg` that ffmpeg cannot convert) only
+silences the keys that use it. Files with impossible sample rates or garbage
+sample values are rejected instead of being allowed to eat memory or mute the
+rest of the pack, and symlinks that lead out of the pack folder are ignored.
+Ogg/Opus files are converted once with ffmpeg (if installed) into
+`~/Library/Caches/Keyclack`; that cache cleans up after itself (conversions
+unused for 30 days and leftovers from interrupted conversions are deleted).
 
 ## Latency
 
@@ -241,11 +251,16 @@ key press → event tap (listen-only, own high-priority thread)
 
 - Only the **active** sound is kept in memory: one contiguous block of mono
   Float32 samples at the device's sample rate, about 0.9 MB for a built-in
-  profile at 48 kHz. The block is mapped directly from the kernel, so when a
+  sound at 48 kHz. The block is mapped directly from the kernel, so when a
   sound is replaced its memory goes back to the system at once instead of
   lingering in the allocator's cache.
 - The mixer's voices, trigger queues and lookup tables are all allocated once,
   at startup.
+- Everything a key press touches (the sound's samples, the mixer's voices and
+  queues, the lookup table) is locked in RAM with `mlock`, so macOS cannot
+  compress or swap it out while you pause. The first key after a long break
+  is as fast as the rest, and the footprint does not change (those pages are
+  resident anyway).
 - On every key press, nothing allocates: not the keyboard thread, not the
   audio thread, not the mixer. Typing for hours does not change the memory
   footprint.
@@ -254,21 +269,28 @@ key press → event tap (listen-only, own high-priority thread)
   memory goes back to the same level after each switch.
 - The menu is built once and only updated in place when it opens.
 - Measured: 1,000,000 keystrokes change the footprint by 0 KB; 2,000,000
-  keystrokes with 300 sound switches mixed in stay within 64 KB of the
-  warmed-up level (`keyclack-bench --memory`). The running app sits at about
-  16.5 MB, most of it AppKit itself.
+  keystrokes with 300 sound switches mixed in never rise above the warmed-up
+  level (`keyclack-bench --memory` fails above +256 KB). Update checks run in
+  a short-lived `curl` process, so 40 checks change it by 0 KB. The running
+  app sits at about 16.5 MB, most of it AppKit itself.
 
 ## Self-test and benchmark
 
 ```sh
 swift run -c release keyclack-bench               # self-test + benchmarks + memory + latency
 swift run -c release keyclack-bench --selftest
-swift run -c release keyclack-bench --bench       # render cost per profile / mixer throughput
+swift run -c release keyclack-bench --bench       # render cost per preset / mixer throughput
 swift run -c release keyclack-bench --memory      # checks the footprint stays flat under heavy typing
 swift run -c release keyclack-bench --latency     # output device latency report
-swift run -c release keyclack-bench --previews ~/Desktop/keyclack-previews   # write WAV previews of every profile
+swift run -c release keyclack-bench --previews ~/Desktop/keyclack-previews   # write WAV previews of every preset
 swift run -c release keyclack-bench --update-test # self-updater end to end (temp files only)
 ```
+
+It exits with a non-zero status if any check fails. The self-test also feeds
+the pack loader deliberately broken packs (absurd sample rates, garbage
+samples, symlinks out of the folder, huge slice times, a corrupt `.ogg`) and
+checks the mixer never plays a key press against the wrong sound after a
+sound switch.
 
 `--update-test` builds throwaway app bundles, signs them with a key pair made
 on the spot, and runs the real updater against them over `file://` and a
@@ -287,13 +309,11 @@ scripts/release.sh 1.0.1 --notes "What changed"             # tag, build, sign, 
 See [docs/RELEASING.md](docs/RELEASING.md) for the details, backing up the
 update-signing key, and moving to a paid Developer ID with notarization.
 
-It exits with a non-zero status if any check fails.
-
 ## Project layout
 
 ```
 Sources/KeyclackDSP     C real-time mixer (lock-free queues, voices, limiter)
-Sources/KeyclackCore    audio engine, switch synth, packs, keyboard input, settings,
+Sources/KeyclackCore    audio engine, sound synth, packs, keyboard input, settings,
                         Update/ (feed, Ed25519 verification, bundle swap)
 Sources/Keyclack        the menu-bar app (AppKit)
 Sources/keyclack-bench  self-test and benchmark tool

@@ -8,8 +8,10 @@
 //   render (CoreAudio)    kc_mixer_render                -> queue tails, voices,
 //                                                          retired_upto, stats
 //
-// Everything is allocated (and pre-touched, so no page fault can land on the
-// render thread later) in kc_mixer_create. After that, no function in this
+// Everything is allocated in kc_mixer_create, pre-touched (no first-touch
+// fault) and wired with mlock, so idle-time compression or swap cannot page
+// the voice/queue memory out between keystrokes. (The code pages themselves
+// are file-backed and not wired.) After that, no function in this
 // file allocates, locks, logs or makes a system call, so the resident
 // footprint cannot grow no matter how many triggers arrive.
 //
@@ -31,6 +33,7 @@
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 
 // ---------------------------------------------------------------------------
 // Tunables
@@ -215,9 +218,21 @@ static void *kc_alloc_zeroed(size_t size) {
     if (size == 0) size = KC_CACHE_LINE;
     if (posix_memalign(&p, KC_CACHE_LINE, size) != 0) return NULL;
     // memset both zeroes and touches every page now, on a non-RT thread, so
-    // the render thread never takes a first-touch page fault.
+    // the render thread never takes a first-touch page fault. mlock then keeps
+    // the pages resident: a page touched once can still be compressed or
+    // swapped out while the user is not typing, and the next keystroke would
+    // fault on the I/O thread. The pages are already resident, so the
+    // footprint does not change; a failure only loses that guarantee.
     memset(p, 0, size);
+    (void)mlock(p, size);
     return p;
+}
+
+static void kc_free_wired(void *p, size_t size) {
+    if (!p) return;
+    if (size == 0) size = KC_CACHE_LINE;
+    (void)munlock(p, size);
+    free(p);
 }
 
 // ---------------------------------------------------------------------------
@@ -291,10 +306,11 @@ void kc_mixer_set_sample_rate(kc_mixer *m, double sample_rate) {
 
 void kc_mixer_destroy(kc_mixer *m) {
     if (!m) return;
-    for (int q = 0; q < KC_QUEUE_COUNT; q++) free(m->queues[q].slots);
-    free(m->voices);
-    free(m->fades);
-    free(m);
+    for (int q = 0; q < KC_QUEUE_COUNT; q++)
+        kc_free_wired(m->queues[q].slots, sizeof(kc_trigger) * m->queues[q].capacity);
+    kc_free_wired(m->voices, sizeof(kc_voice) * m->max_voices);
+    kc_free_wired(m->fades, sizeof(kc_voice) * m->fade_cap);
+    kc_free_wired(m, sizeof *m);
 }
 
 // ---------------------------------------------------------------------------
@@ -566,6 +582,16 @@ static uint32_t kc_drop_retired(kc_voice *pool, uint32_t count, uint64_t g) {
 enum { KC_START_OK, KC_START_BAD, KC_START_DEFER };
 
 static int kc_start_trigger(kc_mixer *m, const kc_trigger *t) {
+    // sample_index means something only in the bank it was resolved against.
+    // Bank adoption (step 1 of render) runs before the queues drain, so a
+    // trigger pushed just before load() published the next bank would
+    // otherwise index the new bank with the old bank's index. Signed 32-bit
+    // difference so the comparison survives wrap-around.
+    if (t->generation != 0) {
+        const int32_t d = (int32_t)(t->generation - (uint32_t)m->cur_gen);
+        if (d < 0) return KC_START_BAD;    // resolved against an older bank: drop
+        if (d > 0) return KC_START_DEFER;  // newer bank published, adopted next cycle
+    }
     if (t->sample_index >= m->cur_count) return KC_START_BAD;
     const kc_sample *smp = &m->cur_samples[t->sample_index];
     if (smp->frames == 0 || smp->data == NULL) return KC_START_BAD;

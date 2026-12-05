@@ -51,6 +51,15 @@ enum AudioDecode {
     static let fadeOutSeconds = 0.003
     /// Chunk size for streaming reads.
     static let chunkFrames: AVAudioFrameCount = 8192
+    /// Real audio files use 8-384 kHz. A rate outside this range is a corrupt
+    /// header (CAF stores it as a Float64, so 0.001 or 1e-300 open fine) and
+    /// would make clip()/Resampler size buffers from it: gigabytes, or an
+    /// Int overflow.
+    static let sourceRateRange: ClosedRange<Double> = 1_000...1_000_000
+    /// Decoded samples beyond +24 dBFS are garbage (a corrupt float file), not
+    /// audio. They are zeroed like NaN/Inf so one bad file cannot overflow the
+    /// resampler or set the pack-wide level that every other clip is scaled by.
+    static let maxSampleMagnitude: Float = 16
 
     enum DecoderStrategy { case automatic, nativeOnly, ffmpegOnly }
     /// Test hook to exercise one decoding path regardless of the file type.
@@ -174,7 +183,7 @@ enum AudioDecode {
         private static func openAndProbe(_ url: URL) throws -> (AVAudioFile, AVAudioPCMBuffer) {
             let f = try openFloat(url)
             let format = f.processingFormat
-            guard format.sampleRate > 0, format.channelCount > 0,
+            guard AudioDecode.sourceRateRange.contains(format.sampleRate), format.channelCount > 0,
                   let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AudioDecode.chunkFrames) else {
                 throw PackError.decodeFailed(url.lastPathComponent, "unsupported audio format")
             }
@@ -189,7 +198,7 @@ enum AudioDecode {
         /// from `preroll` frames before the onset. Empty if the window is silent.
         func extractMono(start: Int64, window: Int64, keep: Int, preroll: Int) throws -> [Float] {
             let begin = max(0, min(start, lengthFrames))
-            let end = min(lengthFrames, begin + max(0, window))
+            let end = begin + min(max(0, window), lengthFrames - begin) // cannot overflow
             guard end > begin, keep > 0 else { return [] }
             try move(to: begin)
 
@@ -217,7 +226,7 @@ enum AudioDecode {
                     var s: Float = 0
                     for c in 0..<channels { s += data[c][i] }
                     s *= scale
-                    if !s.isFinite { s = 0 }
+                    if !(abs(s) <= AudioDecode.maxSampleMagnitude) { s = 0 } // also NaN/Inf
                     if started {
                         out.append(s)
                     } else if abs(s) >= AudioDecode.onsetThreshold {
@@ -252,12 +261,18 @@ enum AudioDecode {
     static func clip(from reader: Reader, startMs: Double?, durationMs: Double?,
                      targetRate: Double) throws -> [Float]? {
         let rate = reader.sourceRate
-        let startFrame = Int64(((startMs ?? 0) / 1000 * rate).rounded())
-        guard startFrame >= 0, startFrame < reader.lengthFrames else { return nil }
+        // startMs/durationMs come from untrusted pack JSON (any finite number,
+        // e.g. 1e300): range-check in Double and convert only values known to
+        // fit, so Int64(...) can never overflow.
+        let length = Double(reader.lengthFrames)            // exact: lengths < 2^53
+        let startPos = ((startMs ?? 0) / 1000 * rate).rounded()
+        guard startPos >= 0, startPos < length else { return nil }
+        let startFrame = Int64(startPos)
         let window: Int64
         if let d = durationMs {
             guard d > 0 else { return nil }
-            window = Int64((d / 1000 * rate).rounded(.up))
+            // min() also absorbs +inf from d / 1000 * rate overflowing.
+            window = Int64(min((d / 1000 * rate).rounded(.up), length - startPos))
         } else {
             window = reader.lengthFrames - startFrame
         }
@@ -268,8 +283,8 @@ enum AudioDecode {
         var mono = try reader.extractMono(start: startFrame, window: window, keep: keep, preroll: preroll)
         guard !mono.isEmpty else { return nil }
 
-        mono = Resampler.resample(mono, from: rate, to: targetRate)
         let maxFrames = Int((maxClipSeconds * targetRate).rounded())
+        mono = Resampler.resample(mono, from: rate, to: targetRate, maxOutput: maxFrames)
         if mono.count > maxFrames { mono.removeLast(mono.count - maxFrames) }
         shape(&mono, sampleRate: targetRate)
         return mono.isEmpty ? nil : mono
@@ -349,7 +364,9 @@ enum FFmpeg {
         let fm = FileManager.default
         if let size = (try? fm.attributesOfItem(atPath: target.path))?[.size] as? NSNumber,
            size.int64Value > 44 {
-            return target // cache hit
+            // Cache hit. Touch it so the age-based prune below means "unused for".
+            try? fm.setAttributes([.modificationDate: Date()], ofItemAtPath: target.path)
+            return target
         }
         try fm.createDirectory(at: cacheDirectory, withIntermediateDirectories: true)
 
@@ -401,13 +418,7 @@ enum FFmpeg {
                                              detail.isEmpty ? "ffmpeg exited with status \(process.terminationStatus)" : detail)
         }
 
-        // Drop stale conversions of the same source (same path hash prefix).
-        let prefix = String(target.lastPathComponent.prefix(17)) // "<16 hex>-"
-        if let entries = try? fm.contentsOfDirectory(atPath: cacheDirectory.path) {
-            for name in entries where name.hasPrefix(prefix) && name != target.lastPathComponent {
-                try? fm.removeItem(at: cacheDirectory.appendingPathComponent(name))
-            }
-        }
+        pruneCache(keeping: target, temp: temp)
         if fm.fileExists(atPath: target.path) {
             // Another load converted the same file concurrently; theirs is as good.
             return target
@@ -420,6 +431,42 @@ enum FFmpeg {
                                              "could not write cache file: \(error.localizedDescription)")
         }
         return target
+    }
+
+    /// Unused cache entries for this source are deleted after each conversion.
+    static let unusedEntryLifetime: TimeInterval = 30 * 86_400
+
+    /// Runs after a conversion (a cache miss: a new, edited or renamed pack),
+    /// on the background load queue, so it adds nothing to the main thread or
+    /// the key-to-sound path and needs no list of packs. Deletes:
+    ///  * older conversions of the same source (same path-hash prefix);
+    ///  * `.tmp-*` files left by a crash or kill mid-conversion (older than
+    ///    two timeouts, so a conversion still running elsewhere is safe);
+    ///  * any `.wav` unused for 30 days (deleted or renamed packs). Hits
+    ///    refresh the date, so a wrongly deleted entry only costs a reconversion.
+    static func pruneCache(keeping target: URL, temp: URL) {
+        let prefix = String(target.lastPathComponent.prefix(17)) // "<16 hex>-"
+        _ = pruneCache(in: target.deletingLastPathComponent(),
+                       keeping: [target.lastPathComponent, temp.lastPathComponent],
+                       samePathPrefix: prefix, now: Date())
+    }
+
+    /// Returns the number of files removed.
+    static func pruneCache(in directory: URL, keeping keep: Set<String>, samePathPrefix: String?,
+                           now: Date) -> Int {
+        let fm = FileManager.default
+        guard let entries = try? fm.contentsOfDirectory(atPath: directory.path) else { return 0 }
+        var removed = 0
+        for name in entries where !keep.contains(name) {
+            let url = directory.appendingPathComponent(name)
+            let modified = (try? fm.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
+            let age = now.timeIntervalSince(modified ?? now)
+            let stale = (samePathPrefix.map { name.hasPrefix($0) } ?? false)
+                || (name.hasPrefix(".tmp-") && age > 2 * timeoutSeconds)
+                || (name.hasSuffix(".wav") && age > unusedEntryLifetime)
+            if stale, (try? fm.removeItem(at: url)) != nil { removed += 1 }
+        }
+        return removed
     }
 
     /// FNV-1a, 64-bit: tiny, stable across launches (unlike Hasher), and

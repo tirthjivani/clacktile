@@ -5,7 +5,8 @@ real. Drop a pack folder into
 
     ~/Library/Application Support/Keyclack/Packs/<folder>/
 
-(menu → *Open Packs Folder…*), then choose *Reload Packs*. The folder name is the
+(menu → *Custom Sounds → Open Sounds Folder…*); it appears the next time you
+open *Custom Sounds*, and picking the active pack again reloads it from disk. The folder name is the
 pack's identity (`pack:<folder>`), so renaming the folder makes it a new pack.
 Two formats are understood: Keyclack's own folder format and Mechvibes packs.
 If a zip unpacked into `Pack/Pack/…`, that is fine: a folder holding exactly
@@ -18,7 +19,8 @@ one pack subfolder (and no audio of its own) is followed one level down.
   `/opt/homebrew/bin/ffmpeg` or `/usr/local/bin/ffmpeg`), Ogg files are
   converted once into `~/Library/Caches/Keyclack/` and the cached copy is used
   from then on (the cache entry is keyed by path, size and modification time,
-  and a stale entry is deleted when the file changes). Without ffmpeg Keyclack
+  and a stale entry is deleted when the file changes; entries unused for 30
+  days, for example from a deleted or renamed pack, are deleted too). Without ffmpeg Keyclack
   tries macOS's own decoder, and if that fails too, it asks you to install
   ffmpeg or convert the files to WAV/FLAC. ffmpeg is preferred even where
   macOS can decode Vorbis, because macOS's decoder shifts the timeline by

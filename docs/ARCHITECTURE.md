@@ -1,12 +1,17 @@
 # Keyclack architecture
 
 A native macOS menu-bar app that plays mechanical-keyboard switch sounds as you
-type (similar in spirit to Klack). Two hard requirements drive every decision:
+type (similar in spirit to Klack). Three hard requirements drive every decision:
 
 1. **Minimal reaction time.** Key event to sound must be as close to the
    hardware floor as possible.
 2. **RAM must not grow.** After a sound pack loads, the resident footprint stays
    flat no matter how long or how fast the user types.
+3. **Few, simple options.** The menu holds only what a typist needs (on/off,
+   volume, one of eight sounds, custom packs, login, updates). Everything else
+   is tuned once and built in; power users reach it through `defaults write`.
+
+Version 1.0.0 (`VERSION`; build number = `git rev-list --count HEAD`).
 
 Toolchain: Command Line Tools only (Swift 6.4, `swift-tools-version:5.9`,
 Swift 5 language mode, no Xcode, no XCTest/swift-testing). Minimum macOS 13.
@@ -47,6 +52,16 @@ key press costs tens of ms). It is stopped when the user disables sounds.
   malloc's large-allocation cache (measured: footprint within 64 KB after 300
   swaps; with malloc it wandered by several MB).
 * Mixer voices, queues, lookup tables: allocated once at creation.
+* Everything a keystroke reads is **wired** with `mlock`: the mixer struct,
+  voices, fade pool and both trigger rings (in `kc_mixer_create`) and the
+  bank's sample block, sample descriptors, `kc_bank`, index list and lookup
+  table (in `SoundBank.init`; `munlock` before free/`munmap`). Touching a page
+  once only avoids the first-touch fault; without wiring, macOS compresses or
+  swaps idle pages while the user is not typing, and the first keystroke
+  afterwards would fault on the I/O thread (tens of µs to ms against a 1.3 ms
+  deadline). The pages are already resident, so `phys_footprint` does not
+  change; an `mlock` failure is ignored (only the guarantee is lost). The
+  code pages themselves are file-backed and not wired.
 * The render thread and the tap thread never allocate. The tap thread may take
   an uncontended `os_unfair_lock` (it is not the RT thread), but must not
   allocate, log, or create ObjC objects per event.
@@ -84,13 +99,27 @@ key press costs tens of ms). It is stopped when the user disables sounds.
 ### `Sources/KeyclackCore/Synth` — procedural switch sounds
 `SwitchProfile.swift`, `BuiltInProfiles.swift`, `SwitchSynth.swift`, `DSPUtil.swift`.
 
+Eight presets, in menu order: `creamy` (default), `thocky`, `clacky`,
+`clicky`, `poppy`, `marbly`, `silent`, `plasticy` (shown as "Plastic-y").
+Each was tuned by measurement against a reference recording (one typist, one
+microphone): spectral centroid within 15 %, -20 dB decay within 25 %, band
+order and loudness order matched. The resonator has zeros at DC and Nyquist,
+so short high modes no longer leak low end. `caseModes` are case resonances
+driven by the whole keystroke (Plastic-y's hollow shell); `loudnessDB` is a
+per-preset trim applied in `normalise` against a 0.080 loudness target
+(Silent ships at -12.6 dB, about 10 dB below the others; the rest sit within
+about 3.5 dB of each other). A saved id that no longer exists falls back to
+`BuiltInProfiles.defaultID`.
+
 ```swift
 public struct SwitchProfile: Sendable, Identifiable {
-    public let id: String          // stable, e.g. "cream"
-    public let name: String        // "Cream"
-    public let kind: String        // "Linear" | "Tactile" | "Clicky" | "Topre" | "Vintage"
+    public let id: String          // stable, lowercase, e.g. "creamy"
+    public let name: String        // "Creamy"
+    public let kind: String        // "Linear" | "Tactile" | "Clicky" | "Silent"
     public let blurb: String       // one line for the menu tooltip
-    // ...synthesis parameters (free to design)
+    public var caseModes: [Mode]   // whole-keystroke case resonances
+    public var loudnessDB: Double  // per-preset loudness trim
+    // ...synthesis parameters (down/up events, modes, noise, ...)
 }
 public enum BuiltInProfiles {
     public static let all: [SwitchProfile]          // menu order
@@ -110,6 +139,7 @@ public enum SwitchSynth {
 ```
 The profile's synthesis types (`Mode`, `Strike`, `Impact`, `NoiseBurst`, ...)
 are public with a memberwise init. Every rendered sample peaks at <= 0.89.
+Render time is 5-8 ms per preset at 48 kHz (10-15 ms at 96 kHz).
 
 ### `Sources/KeyclackCore/Packs` — user sound packs
 `PackLibrary.swift`, `MechvibesPack.swift`, `AudioDecode.swift`, `UIOHookKeyMap.swift`.
@@ -130,6 +160,27 @@ public enum PackLibrary {
 }
 public enum PackError: Error, LocalizedError { ... }   // human-readable messages
 ```
+Pack files are untrusted input, so decoding is defensive:
+* A source rate outside 1 kHz-1 MHz (`AudioDecode.sourceRateRange`) is a
+  corrupt header and is rejected in `openAndProbe`; `Resampler.resample` also
+  takes `maxOutput`, so clip() never allocates or computes frames it would cut
+  off.
+* Decoded samples beyond +24 dBFS (`maxSampleMagnitude`) are zeroed like
+  NaN/Inf, and `SoundSetBuilder.finish` takes the pack-wide peak over finite
+  samples only, so one garbage file cannot mute every other clip.
+* Slice times from JSON are range-checked in `Double` before any `Int64`
+  conversion; a huge duration means "to the end of the file".
+* `MechvibesPack.resolve` resolves symlinks on the joined path before its
+  containment check and accepts only regular files; the native loader uses
+  the same rule.
+* In a Mechvibes "multi" pack a file that fails (`missingFile`,
+  `decodeFailed`, or `conversionFailed` from ffmpeg) only silences its own
+  keys; `needsFFmpeg` and a broken "single" file still fail the pack.
+* The ffmpeg WAV cache (`~/Library/Caches/Keyclack`) is pruned after every
+  conversion, on the load queue: older versions of the same source, `.tmp-*`
+  leftovers older than two conversion timeouts, and entries unused for 30
+  days (a cache hit refreshes the date). `PackLibrary.pruneConversionCache`
+  runs the age-based part on any folder (used by the bench).
 
 ### `Sources/KeyclackCore/Input` — keyboard
 `KeyLayout.swift`, `KeyboardMonitor.swift`, `InputPermission.swift`.
@@ -159,7 +210,15 @@ public final class KeyboardMonitor: @unchecked Sendable {
 ```
 `start()` checks `InputPermission.isGranted` first and returns false without
 creating a tap, so the system prompt only appears when the app calls
-`InputPermission.request()`.
+`InputPermission.request()` (first launch only, or the menu's *Grant Input
+Monitoring…*).
+
+Modifiers arrive as `flagsChanged`. `KeyboardMonitor.modifierTransition(code:
+flags:wasPressed:)` (pure, tested by the bench) decides down/up. A
+flagsChanged always names the key that changed, so a second "down" for a key
+already marked pressed is never dropped: with left/right device bits present
+the release was missed (session switch) and the press plays, as for keyDown;
+without them it is this key's release while the other side is still held.
 
 ### `Sources/KeyclackCore/Audio` — engine
 `AudioEngine.swift`, `SoundBank.swift`, `OutputDevice.swift`.
@@ -211,8 +270,17 @@ public final class SoundBank {                      // fixed-memory copy of a So
 ```
 trigger() does the lookup, variant pick, jitter math **and the push** inside
 one short `os_unfair_lock` section (measured ~8 ns per call). Keeping the push
-inside the lock means that once the engine marks itself stopped, or `load()`
-publishes a new bank, no trigger from before can still reach the ring.
+inside the lock means that once the engine marks itself stopped, no trigger
+from before can still reach the ring. Against `load()` the lock only orders a
+push before or after the publish; it cannot stop the render thread, which
+adopts a newly published bank before draining the queues, from pairing an
+older push with the newer bank. So every `kc_trigger` carries the low 32 bits
+of the bank generation its `sample_index` was resolved against (stored in the
+engine's hot state under the same lock as the table swap). `kc_start_trigger`
+drops a trigger tagged with an older generation (counted in
+`triggers_dropped_bad_index`) and defers one tagged with a newer, not yet
+adopted generation to the next cycle. Generation 0 means unchecked (bench
+callers that drive the C API directly).
 Stopping relies on `kc_mixer_set_rendering`: `false` after
 `AudioOutputUnitStop` drops cut-off voices on the next start, and `true`
 before `AudioOutputUnitStart` discards triggers still queued from before the
@@ -224,30 +292,104 @@ nominal rate (no AUHAL sample-rate conversion); set
 `kAudioDevicePropertyBufferFrameSize`; property listeners for default-device
 change, nominal-rate change, device-alive, and `kAudioDevicePropertyBufferFrameSize`
 (re-read for the report); rebuild on the main queue. Restart after system wake.
-Resampling helper (`Resampler.resample(_:from:to:) -> [Float]`, windowed-sinc or
-good cubic) lives in `Audio/Resampler.swift` and is also used by Packs.
+Resampling helper (`Resampler.resample(_:from:to:maxOutput:) -> [Float]`,
+Kaiser-windowed sinc) lives in `Audio/Resampler.swift` and is also used by Packs.
 
 ### `Sources/KeyclackCore/Settings.swift`
-`Settings` (final class, UserDefaults-backed, main thread): `enabled`,
-`source: SoundSource`, `volume` (0...1, default 0.7), `voicing: Voicing`,
-`playOnRepeat` (default false), `bufferFrames` (64/128/256/512, default 64).
+`Settings` (final class, UserDefaults-backed, main thread). In the menu:
+`enabled`, `source: SoundSource`, `volume` (0...1, default 0.7). Hidden
+(read at launch, `defaults write dev.keyclack.Keyclack <key>`): `voicing.*`
+(stereo width, pitch and volume variation 0.5 each, key-up sounds on),
+`playOnRepeat` (false), `bufferFrames` (64/128/256/512, default 64). A
+one-time migration (`settingsVersion` 2) deletes the values the old Sound and
+Latency submenus saved and maps a removed built-in id to the default.
+
+### `Sources/KeyclackCore/Update` — self-updater
+`UpdateConfig.swift`, `UpdateFeed.swift`, `Updater.swift`, `BundleInstaller.swift`.
+* Feed: a JSON appcast (`appcast.json`) at the GitHub latest-release URL,
+  overridable with the `UpdateFeedURL` default (the only way `file://` and
+  `http://127.0.0.1` are allowed; HTTPS otherwise).
+* Downloads run in a short-lived `/usr/bin/curl` (`-q`, empty environment,
+  `--proto =https`, size cap), not URLSession: the first URLSession request
+  measured a permanent +0.8 MB and each new session ~25 KB more; with curl 40
+  checks move the footprint by 0 KB (bench-checked).
+* Verification before anything is replaced: Ed25519 signature of the zip
+  against `UpdateConfig.publicKeyBase64`, length, SHA-256, newer build only;
+  after `ditto -x`: bundle id, version and build match the feed,
+  `codesign --verify --deep --strict` passes, and when the running app has a
+  real certificate the new bundle satisfies its designated requirement.
+* Install: the new bundle is staged next to the installed one while the app
+  still runs; a detached `/bin/sh` helper (all values as positional args)
+  waits for the process to exit, swaps the bundles, rolls back on failure,
+  removes quarantine and relaunches with `/usr/bin/open`. Translocated,
+  disk-image and read-only locations are refused up front.
+* Timing: one-shot timers, 20 s after launch then every 24 h, silent unless an
+  update exists (the icon gets a dot). Installs only on a click.
 
 ### `Sources/Keyclack` — the app (AppKit)
 `main.swift`, `AppDelegate.swift`, `StatusMenuController.swift`,
-`VolumeSliderView.swift`, `LoginItem.swift`. Plus `Resources/Info.plist`,
-`scripts/build-app.sh`, `scripts/make-icon.swift`.
+`StatusIcon.swift`, `TapGate.swift`, `UpdateController.swift`,
+`VolumeSliderView.swift`, `LoginItem.swift`. Plus `Resources/Info.plist`.
+
+The menu (built once; opening it only updates titles, states and visibility):
+
+```
+Keyclack   On · Creamy                         header (state + active sound)
+Grant Input Monitoring… / Relaunch Keyclack    only while permission is missing
+(load / audio error line)                      only when something failed
+✓ Sounds On                              ⌘E
+🔈 ───────●──── 🔊                              volume slider
+Bluetooth output adds ~150 ms delay            only on Bluetooth output
+──────────
+✓ Creamy · Thocky · Clacky · Clicky · Poppy · Marbly · Silent · Plastic-y
+Custom Sounds ▸   packs · Open Sounds Folder… · "Drop Mechvibes or WAV packs here"
+──────────
+Launch at Login
+Check for Updates…   (→ bold "Install Update X & Relaunch" when one exists)
+(update status line)                           only while checking/installing
+──────────
+About Keyclack
+Quit Keyclack                            ⌘Q
+```
+The pack list rescans when the submenu opens; picking the active pack again
+reloads it. The keyboard tap is re-checked when the menu opens and on
+`didBecomeActive`.
+
+### Signing and release (`scripts/`)
+* `build-app.sh`: builds release, assembles `build/Keyclack.app`, writes
+  `VERSION` and the commit count into Info.plist, signs with the first of
+  `$KEYCLACK_SIGN_IDENTITY`, Developer ID Application, Apple Development,
+  else ad-hoc (loud warning); a forbidden identity is refused by name or hash.
+  Real identities get the hardened runtime. Verifies the signature at the end.
+* `release.sh <version> [--notes …] [--dry-run]`: clean-tree preflight, bump
+  and tag, build, `ditto` zip, Ed25519-sign with the keychain key
+  (`sign-update.swift` refuses a key that does not match the compiled-in public
+  key), write `build/appcast.json`, push and `gh release create`. `--dry-run`
+  never commits, tags, pushes or uploads.
+* Key management: `generate-update-key.sh`, `export-update-key.sh`
+  (`--check` compares the keychain key with `UpdateConfig`). Details in
+  `docs/RELEASING.md`.
 
 ### `Sources/keyclack-bench`
 Self-test + benchmark executable (`--selftest`, `--bench`, `--memory`,
-`--latency`, `--previews <dir>`, default = all but previews). Exit non-zero on
-any failed check.
+`--latency`, `--previews <dir>`, `--update-test`; default = selftest, bench,
+memory and latency). Exit non-zero on any failed check.
 
-* `--selftest`: every built-in profile (finite, peak <= 0.9, 10 slots,
-  lead-in <= 1 ms), SoundBank resolution (override -> class -> standard-down;
-  empty up -> nothing; invalid indices dropped; resampling), KeyLayout, a C-API
-  impulse through the mixer (exact pan gains, stale-queue flush across
-  stop/start), a generated native pack through `PackLibrary.scan(in:)` /
-  `load`, and the engine's offline path (trigger -> render -> bank retirement).
+* `--selftest`: every built-in preset (8 ids in menu order, default creamy;
+  finite, peak <= 0.9, 10 slots, lead-in <= 1 ms), SoundBank resolution
+  (override -> class -> standard-down; empty up -> nothing; invalid indices
+  dropped; resampling; sample memory wired), KeyLayout, a C-API impulse
+  through the mixer (exact pan gains, stale-queue flush across stop/start,
+  bank-generation tags: stale dropped, future deferred), a generated native
+  pack through `PackLibrary.scan(in:)` / `load`, hostile packs (absurd CAF
+  rates, garbage float samples, escaping symlinks, 1e300 ms slices, a corrupt
+  .ogg when ffmpeg is installed, cache sweep), the modifier state machine, and
+  the engine's offline path (trigger -> render -> bank retirement).
+* `--update-test`: the updater end to end on throwaway bundles and keys
+  (feed parsing, URL policy, every rejection path, staging over `file://` and
+  a local `python3 -m http.server`, the install helper's swap and rollback,
+  settings migration, flat footprint over 40 checks). Not in the default run
+  because it starts subprocesses.
 * `--bench`: `kc_mixer_render` per 64-frame cycle with 48 voices, synth time per
   profile at 48/96 kHz, `trigger()` cost.
 * `--memory`: `phys_footprint` (TASK_VM_INFO) at baseline, after warm-up, after

@@ -182,15 +182,18 @@ enum MechvibesPack {
                 reader = try AudioDecode.Reader(url: url)
             } catch let error as PackError {
                 switch error {
-                case .missingFile, .decodeFailed:
+                case .missingFile, .decodeFailed, .conversionFailed:
                     // The single file of a "single" pack is essential; in a
                     // "multi" pack only the keys using this file go silent
-                    // (as in Mechvibes), unless nothing at all decodes.
+                    // (as in Mechvibes), unless nothing at all decodes. A
+                    // corrupt .ogg reaches here as conversionFailed when
+                    // ffmpeg is installed; a broken ffmpeg fails every file,
+                    // so the pack still ends with firstSkippedError below.
                     if file == mainFile { throw error }
                     if firstSkippedError == nil { firstSkippedError = error }
                     continue
                 default:
-                    throw error // needs ffmpeg, conversion failure: affects the whole pack
+                    throw error // needs ffmpeg: affects the whole pack
                 }
             }
             // Start order: compressed files are decoded forward only, so this
@@ -217,15 +220,23 @@ enum MechvibesPack {
     }
 
     /// Resolves a pack-relative path, refusing anything that escapes the
-    /// pack folder (absolute paths, "../").
+    /// pack folder (absolute paths, "../", and symlinks inside the pack that
+    /// point outside it, which zip/tar archives preserve) and anything that is
+    /// not a regular file (a FIFO or device would block the load queue).
+    /// A missing file still resolves, so it is reported as missingFile.
     static func resolve(_ relative: String, in folder: URL) -> URL? {
         // Packs authored on Windows sometimes write "sounds\\a.wav".
         let relative = relative.replacingOccurrences(of: "\\", with: "/")
         guard !relative.hasPrefix("/"), !relative.hasPrefix("~") else { return nil }
         let base = folder.standardizedFileURL.resolvingSymlinksInPath()
-        let url = base.appendingPathComponent(relative).standardizedFileURL
+        // Resolve links on the joined path too, so the prefix check runs on
+        // the real file location (base is resolved the same way, keeping
+        // /private/tmp vs /tmp consistent).
+        let url = base.appendingPathComponent(relative).standardizedFileURL.resolvingSymlinksInPath()
         let basePath = base.path.hasSuffix("/") ? base.path : base.path + "/"
-        return url.path.hasPrefix(basePath) ? url : nil
+        guard url.path.hasPrefix(basePath) else { return nil }
+        guard (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile != false else { return nil }
+        return url
     }
 
     // MARK: Class defaults
