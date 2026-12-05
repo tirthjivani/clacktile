@@ -86,7 +86,7 @@ public final class Settings {
         // when they load, because their folder can come back.
         if let raw = defaults.string(forKey: Key.source),
            case .builtIn(let id)? = SoundSource(storageKey: raw),
-           BuiltInProfiles.profile(id: id) == nil {
+           !isBuiltInPresetID(id) {
             defaults.set(SoundSource.builtIn(BuiltInProfiles.defaultID).storageKey, forKey: Key.source)
         }
     }
@@ -105,7 +105,7 @@ public final class Settings {
         get {
             if let raw = defaults.string(forKey: Key.source),
                let parsed = SoundSource(storageKey: raw) {
-                if case .builtIn(let id) = parsed, BuiltInProfiles.profile(id: id) == nil {
+                if case .builtIn(let id) = parsed, !isBuiltInPresetID(id) {
                     return .builtIn(BuiltInProfiles.defaultID)
                 }
                 return parsed

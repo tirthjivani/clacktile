@@ -26,7 +26,7 @@ public enum SwitchSynth {
     /// trims (-0.5 to -3.9 dB; Silent -12.6 dB, i.e. ~10 dB below the rest)
     /// then come out as intended instead of being flattened by the peak cap
     /// (only Marbly, the peakiest, lands ~0.4 dB short of its target).
-    static let targetLoudness = 0.080
+    static let targetLoudness = 0.160
     static let loudnessWindow = 0.050
 
     /// Deterministic (seeded) render of every slot. Finishes well under
@@ -112,9 +112,13 @@ public enum SwitchSynth {
         let knee = Float(limiterKnee), span = Float(peakCeiling - limiterKnee)
         for i in samples.indices {
             let g = Float(gain * (isUp[i] ? upScale : 1))
+            // Gain first, then the look-ahead limiter brings every peak down to
+            // the knee without distortion; the soft knee below is a safety net.
+            if g != 1 { for j in samples[i].indices { samples[i][j] *= g } }
+            lookaheadLimit(&samples[i], ceiling: Float(peakCeiling) * 0.985, sampleRate: sr)
             samples[i].withUnsafeMutableBufferPointer { b in
                 for j in b.indices {
-                    let x = b[j] * g
+                    let x = b[j]
                     let a = abs(x)
                     if a > knee {
                         // Unity slope at the knee (tanh'(0) = 1), so no kink.
@@ -128,11 +132,70 @@ public enum SwitchSynth {
         }
     }
 
-    /// Soft-knee limiter threshold (linear below this).
-    static let limiterKnee = 0.70
-    /// How far above the ceiling the loudest sample may be driven into the
-    /// limiter: 1.4 = +2.9 dB (comes out at ~0.88).
-    static let limiterMaxOver = 1.4
+    /// Safety soft knee (linear below this). The look-ahead limiter already
+    /// keeps peaks under 0.985 x ceiling, so this almost never engages.
+    static let limiterKnee = 0.86
+    /// How far above the ceiling the loudest sample may be driven before the
+    /// look-ahead limiter: 4.0 = +12 dB. The limiter turns the gain down
+    /// smoothly around each transient instead of reshaping the waveform, so
+    /// this buys loudness without audible distortion.
+    static let limiterMaxOver = 4.0
+    /// Look-ahead limiter timing: gain starts dropping this long before a
+    /// peak, is held this long after it, and is smoothed over `lookahead`.
+    static let limiterLookahead = 0.0004
+    static let limiterHold = 0.0006
+
+    /// Look-ahead peak limiter (offline, O(n)). Gain at sample n is the box
+    /// average (radius r) of the sliding minimum (window [m-hold, m+ahead])
+    /// of the per-sample required gain min(1, ceiling/|x|). Because r <= ahead
+    /// and r <= hold, every value in the average is <= the required gain at
+    /// n, so |x[n] * g[n]| <= ceiling exactly, with no waveshaping.
+    static func lookaheadLimit(_ b: inout [Float], ceiling: Float, sampleRate sr: Double) {
+        let n = b.count
+        guard n > 0 else { return }
+        var need = [Float](repeating: 1, count: n)
+        var anyOver = false
+        for i in 0..<n {
+            let a = abs(b[i])
+            if a > ceiling { need[i] = ceiling / a; anyOver = true }
+        }
+        guard anyOver else { return }
+        let ahead = max(1, Int(limiterLookahead * sr))
+        let hold = max(ahead, Int(limiterHold * sr))
+        // Sliding minimum over [m - hold, m + ahead] with a monotonic deque.
+        var gmin = [Float](repeating: 1, count: n)
+        var dq = [Int](); dq.reserveCapacity(hold + ahead + 2)
+        var head = 0
+        var next = 0
+        for m in 0..<n {
+            let hi = min(n - 1, m + ahead)
+            while next <= hi {
+                while dq.count > head && need[dq[dq.count - 1]] >= need[next] { dq.removeLast() }
+                dq.append(next); next += 1
+            }
+            while dq[head] < m - hold { head += 1 }
+            gmin[m] = need[dq[head]]
+            if head > 4096 { dq.removeFirst(head); head = 0 }
+        }
+        // Box average of radius r = ahead (edges treated as gain 1 only
+        // outside the buffer, where there is no signal to protect).
+        let r = ahead
+        var sum: Double = 0
+        for k in 0...min(n - 1, r) { sum += Double(gmin[k]) }
+        sum += Double(max(0, r - (n - 1)))   // pad past the end with 1
+        let width = Double(2 * r + 1)
+        for i in 0..<n {
+            // window [i-r, i+r]; values outside [0, n) count as 1
+            let lowPad = max(0, r - i)
+            let g = Float((sum + Double(lowPad)) / width)
+            b[i] *= min(g, gmin[i])
+            // slide: add i+r+1, remove i-r
+            let add = i + r + 1
+            sum += add < n ? Double(gmin[add]) : 1
+            let rem = i - r
+            if rem >= 0 { sum -= Double(gmin[rem]) }
+        }
+    }
 }
 
 // MARK: - Key-class shaping

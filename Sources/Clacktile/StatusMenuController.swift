@@ -141,6 +141,14 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
             presetItems.append(item)
             menu.addItem(item)
         }
+        // Presets made from real recordings, shipped in the bundle.
+        for sound in BundledSounds.available {
+            let item = actionItem(sound.name, #selector(selectSource(_:)))
+            item.toolTip = sound.blurb
+            item.representedObject = SoundSource.builtIn(sound.id).storageKey
+            presetItems.append(item)
+            menu.addItem(item)
+        }
 
         packSeparator = .separator()
         customMenu.addItem(packSeparator)

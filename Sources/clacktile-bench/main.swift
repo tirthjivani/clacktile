@@ -103,9 +103,19 @@ struct Rng {
     mutating func int(_ n: Int) -> Int { Int(next() % UInt64(n)) }
 }
 
+/// The repo's bundled recorded presets (the bench runs outside an app bundle).
+func useRepoBundledSounds() {
+    let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent()
+    BundledSounds.root = repo.appendingPathComponent("Resources/Sounds", isDirectory: true)
+}
+
 /// A mixer-owned bank built straight from a SoundSet, for tests that drive
 /// kc_mixer directly.
 func renderBuiltIn(_ id: String, rate: Double) -> SoundSet {
+    if let sound = BundledSounds.sound(id: id), let set = try? BundledSounds.load(sound, sampleRate: rate) {
+        return set   // recorded preset: exercises the audio decoder too
+    }
     let profile = BuiltInProfiles.profile(id: id) ?? BuiltInProfiles.all[0]
     return SwitchSynth.render(profile, sampleRate: rate)
 }
@@ -149,6 +159,32 @@ func selftest() {
               + "\(set.samples.count) samples, \(String(format: "%.0f", Double(set.sampleBytes) / 1024)) KB, "
               + "peak \(String(format: "%.3f", peak)), lead-in ≤ \(maxLead) frames, "
               + "slots \(allFilled ? "10/10" : "INCOMPLETE"), finite \(finite)")
+    }
+
+    section("selftest: bundled recorded presets (Resources/Sounds)")
+    do {
+        // Outside an app bundle: point the registry at the repo's folder.
+        let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        BundledSounds.root = repo.appendingPathComponent("Resources/Sounds", isDirectory: true)
+        check(BundledSounds.available.count == BundledSounds.all.count,
+              "all \(BundledSounds.all.count) bundled sounds present in Resources/Sounds")
+        for sound in BundledSounds.all {
+            do {
+                let set = try BundledSounds.load(sound, sampleRate: 48_000)
+                let std = set.classSlots[slotIndex(.standard, .down)].count
+                let space = set.classSlots[slotIndex(.space, .down)].count
+                let enter = set.classSlots[slotIndex(.enter, .down)].count
+                var peak: Float = 0, finite = true
+                for s in set.samples { for v in s { finite = finite && v.isFinite; peak = max(peak, abs(v)) } }
+                check(std >= 8 && space >= 1 && enter >= 1 && finite && peak <= 0.96 && peak > 0.3,
+                      "\(sound.id): \(set.samples.count) samples (standard \(std), space \(space), enter \(enter)), "
+                      + "\(set.sampleBytes / 1024) KB, peak \(String(format: "%.2f", peak)), id \(set.id)")
+                check(isBuiltInPresetID(sound.id), "\(sound.id) counts as a built-in preset id")
+            } catch {
+                check(false, "\(sound.id) loads: \(error.localizedDescription)")
+            }
+        }
     }
 
     section("selftest: SoundBank lookup resolution")
@@ -716,7 +752,9 @@ func memory() {
     engine.masterVolume = 0.7
     guard engine.beginOfflineRendering() else { check(false, "beginOfflineRendering"); return }
     let rate = engine.sampleRate
-    let profiles = BuiltInProfiles.all.map(\.id)
+    useRepoBundledSounds()
+    // Synthesised presets plus the recorded ones (decoded from disk each swap).
+    let profiles = BuiltInProfiles.all.map(\.id) + BundledSounds.available.map(\.id)
     let L = UnsafeMutablePointer<Float>.allocate(capacity: 64), R = UnsafeMutablePointer<Float>.allocate(capacity: 64)
     defer { L.deallocate(); R.deallocate() }
     var rng = Rng(7)

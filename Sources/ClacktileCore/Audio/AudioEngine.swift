@@ -238,13 +238,16 @@ public final class AudioEngine: @unchecked Sendable {
         }
     }
 
-    /// 0...1, mapped to a cubic taper (≈ -10 dB at 0.7, -24 dB at 0.4) so the
-    /// slider feels even across its travel.
+    /// 0...1, mapped to a squared taper with headroom: gain = 1.25 * v^2
+    /// (+1.9 dB at 1.0, -4.3 dB at 0.7, -10 dB at 0.4). The cubic taper this
+    /// replaced left the middle of the slider far too quiet.
     public var masterVolume: Float = 0.7 {
-        didSet {
-            let v = min(max(masterVolume.isFinite ? masterVolume : 0, 0), 1)
-            kc_mixer_set_master_gain(mixer, v * v * v)
-        }
+        didSet { kc_mixer_set_master_gain(mixer, Self.gain(forVolume: masterVolume)) }
+    }
+
+    public static func gain(forVolume volume: Float) -> Float {
+        let v = min(max(volume.isFinite ? volume : 0, 0), 1)
+        return 1.25 * v * v
     }
 
     public var isRunning: Bool { wantsRunning }
@@ -276,7 +279,7 @@ public final class AudioEngine: @unchecked Sendable {
         renderContext = .allocate(capacity: 1)
         renderContext.initialize(to: RenderContext(mixer: m, scratch: scratch))
 
-        kc_mixer_set_master_gain(mixer, masterVolume * masterVolume * masterVolume)
+        kc_mixer_set_master_gain(mixer, Self.gain(forVolume: masterVolume))
 
         installSystemListener()
         if deviceID != kAudioObjectUnknown { installDeviceListeners(deviceID) }

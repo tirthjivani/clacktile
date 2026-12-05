@@ -267,6 +267,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private enum LoadPlan: Sendable {
         case builtIn(SwitchProfile)
+        case bundled(BundledSound)
         case pack(PackInfo)
         case missingPack(String)
     }
@@ -290,6 +291,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             switch plan {
             case .builtIn(let profile):
                 result = .success(SwitchSynth.render(profile, sampleRate: rate))
+            case .bundled(let sound):
+                do {
+                    result = .success(try BundledSounds.load(sound, sampleRate: rate))
+                } catch {
+                    result = .failure(LoadFailure(message: error.localizedDescription))
+                }
             case .pack(let info):
                 do {
                     result = .success(try PackLibrary.load(info, sampleRate: rate))
@@ -310,6 +317,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func resolve(_ source: SoundSource) -> LoadPlan {
         switch source {
         case .builtIn(let id):
+            if let sound = BundledSounds.sound(id: id), BundledSounds.url(for: sound) != nil {
+                return .bundled(sound)
+            }
             let profile = BuiltInProfiles.profile(id: id)
                 ?? BuiltInProfiles.profile(id: BuiltInProfiles.defaultID)
                 ?? BuiltInProfiles.all[0]
@@ -389,7 +399,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func displayName(for source: SoundSource) -> String {
         switch source {
         case .builtIn(let id):
-            return BuiltInProfiles.profile(id: id)?.name ?? id
+            return BuiltInProfiles.profile(id: id)?.name ?? BundledSounds.sound(id: id)?.name ?? id
         case .pack:
             let key = source.storageKey
             if let info = packs.first(where: { $0.id == key }) { return info.name }
@@ -543,7 +553,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         activateApp()
         NSApp.orderFrontStandardAboutPanel(options: [
             .credits: NSAttributedString(
-                string: "Mechanical keyboard sounds, played the instant you type.",
+                string: "Mechanical keyboard sounds, played the instant you type.\n\n"
+                    + "Typewriter: \u{201C}WWS Typewriter\u{201D} (Erika 5, 1940) by Work With Sounds / "
+                    + "Konrad Gutkowski, CC BY 4.0, via Wikimedia Commons; bell: \u{201C}typewriter ding\u{201D} "
+                    + "by _stubb, CC0.",
                 attributes: [.font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize),
                              .foregroundColor: NSColor.secondaryLabelColor]),
         ])

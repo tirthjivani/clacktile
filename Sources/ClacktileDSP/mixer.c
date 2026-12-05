@@ -56,9 +56,10 @@
 /// Master gain one-pole time constant (applied per buffer as a linear ramp).
 #define KC_GAIN_TAU_SECONDS 0.005
 
-/// Soft limiter knee: identity below this (-6.02 dBFS), smooth saturation
+/// Soft limiter knee: identity below this (-1.94 dBFS; a single key at full
+/// volume stays clean, only overlapping keys get limited), smooth saturation
 /// towards 1.0 above it.
-#define KC_LIMIT_KNEE 0.5f
+#define KC_LIMIT_KNEE 0.8f
 /// Largest float strictly below 1.0f: the output never reaches +-1.
 #define KC_OUT_MAX 0x1.fffffep-1f
 /// Inputs beyond this are clamped before the limiter so its arithmetic can
@@ -705,7 +706,7 @@ static inline float kc_sanitize(float x) {
     return (e == 0x7f800000u || e == 0u) ? 0.0f : x;
 }
 
-/// Soft limiter. Identity for |x| <= knee (0.5, about -6 dBFS). Above it:
+/// Soft limiter. Identity for |x| <= knee (0.8, about -1.9 dBFS). Above it:
 ///   y = knee + (1-knee) * u/(1+u),  u = (|x|-knee)/(1-knee)
 /// which is continuous with slope 1 at the knee (no audible corner) and
 /// approaches 1 asymptotically. Input must already be finite.

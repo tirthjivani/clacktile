@@ -161,6 +161,10 @@ cp "$ROOT/Resources/Info.plist" "$APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_NUMBER" "$APP/Contents/Info.plist"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 cp "$ICNS" "$APP/Contents/Resources/AppIcon.icns"
+# Built-in presets made from real recordings (see Resources/Sounds/*/CREDITS.md).
+if [[ -d "$ROOT/Resources/Sounds" ]]; then
+    ditto "$ROOT/Resources/Sounds" "$APP/Contents/Resources/Sounds"
+fi
 mv "$BINARY" "$APP/Contents/MacOS/$PRODUCT"
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
 
