@@ -1,5 +1,6 @@
 // App wiring: settings -> engine, keyboard tap -> engine, sound loading,
-// the Input Monitoring permission flow, and the actions behind the menu.
+// the Input Monitoring permission flow, updates, and the actions behind the
+// menu.
 //
 // Threads involved:
 //  * main            - everything in this class unless marked otherwise.
@@ -21,6 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let gate = TapGate()
     private var monitor: KeyboardMonitor!
     private var menuController: StatusMenuController!
+    private(set) var updates: UpdateController!
 
     // MARK: Observable state (read by StatusMenuController)
 
@@ -53,13 +55,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// mid-load keeps the user's intent (preview, error clearing, alert).
     private var pendingReason: LoadReason?
     private var permissionTimer: Timer?
-    private var didRequestPermission = false
 
     private enum LoadReason {
         case launch          // initial load
         case userPick        // explicit menu choice: preview + alert on failure
         case formatChange    // device or sample rate changed
-        case packsReloaded   // "Reload Packs" while a pack is active
         case fallback        // default profile after a failed pack
     }
 
@@ -77,16 +77,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         monitor.onInvalidated = Self.makeInvalidationHandler(owner: self)
 
         packs = PackLibrary.scan()
+        updates = UpdateController(app: self)
         menuController = StatusMenuController(app: self)
+        updates.onChange = { [unowned self] in self.menuController.refreshStatusItem() }
 
         // Load before starting audio: the bank is ready by the time the
         // first keystroke arrives, and loading is independent of whether
         // sounds are enabled (enabling later is then instant).
         loadSource(settings.source, reason: .launch)
         applyEnabledState()
+
+        // Coming back from System Settings (or any activation) is the moment
+        // a fresh Input Monitoring grant is most likely to have happened.
+        NotificationCenter.default.addObserver(self, selector: #selector(appDidBecomeActive(_:)),
+                                               name: NSApplication.didBecomeActiveNotification, object: nil)
+        updates.start()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        updates?.stop()
         stopPermissionPolling()
         gate.set(enabled: false, playOnRepeat: false)
         monitor?.stop()
@@ -162,10 +171,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             stopPermissionPolling()
             return
         }
-        if !InputPermission.isGranted && !didRequestPermission {
-            // Shows the system prompt the first time; afterwards it is a
-            // no-op, and the menu item leads to System Settings instead.
-            didRequestPermission = true
+        if !InputPermission.isGranted && !settings.hasRequestedInputPermission {
+            // The system prompt, once per install (persisted): asking on
+            // every launch would nag. Afterwards "Grant Input Monitoring…"
+            // in the menu asks again and opens System Settings.
+            settings.hasRequestedInputPermission = true
             InputPermission.request()
         }
         if monitor.start() {
@@ -181,6 +191,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// running, so a failed engine never accumulates queued triggers.
     private func updateGate() {
         gate.set(enabled: settings.enabled && engine.isRunning, playOnRepeat: settings.playOnRepeat)
+    }
+
+    /// Re-checks the keyboard tap: called when the menu opens and when the
+    /// app becomes active. If sounds are on but the tap is down (permission
+    /// just granted, or the tap was torn down), try to start it right away
+    /// instead of waiting for the next poll.
+    func recheckInput() {
+        guard settings.enabled else { return }
+        if monitor.isRunning {
+            if needsInputPermission {
+                needsInputPermission = false
+                stopPermissionPolling()
+                menuController.refreshStatusItem()
+            }
+            return
+        }
+        if monitor.start() {
+            needsInputPermission = false
+            stopPermissionPolling()
+        } else {
+            needsInputPermission = true
+            startPermissionPolling()
+        }
+        menuController.refreshStatusItem()
+    }
+
+    @objc private func appDidBecomeActive(_ note: Notification) {
+        recheckInput()
     }
 
     private func inputMonitorInvalidated() {
@@ -407,9 +445,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func select(_ source: SoundSource) {
         settings.source = source
-        if source == activeSource && !isLoading {
-            // Re-picking the active sound: nothing to load, just let the
-            // user hear it.
+        if case .builtIn = source, source == activeSource, !isLoading {
+            // Re-picking the active preset: nothing to load, just let the
+            // user hear it. (Re-picking a pack reloads it from disk, so
+            // edits to its files apply without a "Reload" command.)
             loadErrorMessage = nil
             playPreview()
             return
@@ -427,56 +466,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
-    /// "Reload Packs": rescan and, if a pack is playing, re-read it from disk
-    /// (the user may have edited its files).
-    func reloadPacks() {
-        rescanPacks()
-        if case .pack = settings.source {
-            loadSource(settings.source, reason: .packsReloaded)
-        }
-    }
-
     func openPacksFolder() {
         // PackLibrary.directory creates the folder on access.
         NSWorkspace.shared.open(PackLibrary.directory)
-    }
-
-    func showPackHelp() {
-        let folder = (PackLibrary.directory.path as NSString).abbreviatingWithTildeInPath
-        showAlert(
-            title: "Adding sound packs",
-            message: """
-            Keyclack loads custom packs from:
-            \(folder)
-
-            Each pack is one folder inside it.
-
-            • Mechvibes packs: unzip the pack so its folder (with config.json and \
-            the audio files) sits directly in the Packs folder. Single-file and \
-            multi-file Mechvibes packs both work.
-            • Keyclack packs: a folder of your own recordings laid out as \
-            described in docs/SOUND_PACKS.md in the Keyclack source.
-
-            After adding or editing files, choose Reload Packs.
-            """,
-            style: .informational)
-    }
-
-    func updateVoicing(_ change: (inout Voicing) -> Void) {
-        var v = settings.voicing
-        change(&v)
-        settings.voicing = v
-        engine.setVoicing(v)
-    }
-
-    func setPlayOnRepeat(_ on: Bool) {
-        settings.playOnRepeat = on
-        updateGate()
-    }
-
-    func setBufferFrames(_ frames: UInt32) {
-        settings.bufferFrames = frames
-        engine.preferredBufferFrames = settings.bufferFrames
     }
 
     func setLaunchAtLogin(_ on: Bool) {
@@ -502,11 +494,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// The user asked: show the system prompt again (it only appears if
+    /// macOS has not recorded a decision; otherwise it just lists Keyclack
+    /// in System Settings) and open the Input Monitoring pane.
     func grantInputMonitoring() {
-        if !didRequestPermission {
-            didRequestPermission = true
-            InputPermission.request()
-        }
+        settings.hasRequestedInputPermission = true
+        InputPermission.request()
         InputPermission.openSystemSettings()
         startPermissionPolling()
     }
@@ -561,8 +554,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// An accessory app is never frontmost by itself, so activate first or
     /// the alert opens behind the user's current window.
     @discardableResult
-    private func showAlert(title: String, message: String, style: NSAlert.Style,
-                           buttons: [String] = ["OK"]) -> NSApplication.ModalResponse {
+    func showAlert(title: String, message: String, style: NSAlert.Style,
+                   buttons: [String] = ["OK"]) -> NSApplication.ModalResponse {
         activateApp()
         let alert = NSAlert()
         alert.alertStyle = style

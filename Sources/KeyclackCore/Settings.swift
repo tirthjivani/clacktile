@@ -1,5 +1,11 @@
 // Persistent user preferences, backed by UserDefaults.
 //
+// The menu exposes only three choices: sounds on/off, volume and the sound
+// (a built-in preset or a user pack). Everything else is tuned once and
+// hard-coded here. The tuned values can still be overridden by power users
+// with `defaults write dev.keyclack.Keyclack <key> <value>` (see the README,
+// "Hidden settings"); they are read once at launch.
+//
 // Threading: main thread only. Nothing on the event-tap thread or the audio
 // render thread may touch this class - UserDefaults takes locks, may hit the
 // disk and allocates. The app mirrors the two values the tap thread needs
@@ -9,29 +15,36 @@
 import Foundation
 
 public final class Settings {
-    /// Buffer sizes offered in the menu. 64 frames is ~1.3 ms at 48 kHz, the
-    /// lowest-latency setting; 512 trades latency for fewer wake-ups.
-    public static let allowedBufferFrames: [UInt32] = [64, 128, 256, 512]
+    // MARK: Tuned defaults (not in the menu)
 
     public static let defaultVolume: Float = 0.7
+    /// ~1.3 ms at 48 kHz: the lowest-latency buffer the engine accepts.
     public static let defaultBufferFrames: UInt32 = 64
+    /// Buffer sizes a hidden `bufferFrames` override may pick.
+    public static let allowedBufferFrames: [UInt32] = [64, 128, 256, 512]
+    public static let defaultStereoWidth: Float = 0.5
+    public static let defaultPitchVariation: Float = 0.5
+    public static let defaultVolumeVariation: Float = 0.5
+    public static let defaultKeyUpSounds = true
+    public static let defaultPlayOnRepeat = false
 
-    /// Voicing defaults sit exactly on the menu presets ("Wide" / "Natural" /
-    /// "Natural") so a fresh install shows a checkmark in every Sound group.
-    public static let defaultStereoWidth: Float = 0.65
-    public static let defaultPitchVariation: Float = 0.6
-    public static let defaultVolumeVariation: Float = 0.6
+    /// Bumped when stored values need a one-time migration (see `migrate()`).
+    static let currentSchemaVersion = 2
 
-    private enum Key {
-        static let enabled = "enabled"
-        static let source = "source"
-        static let volume = "volume"
-        static let stereoWidth = "voicing.stereoWidth"
-        static let pitchVariation = "voicing.pitchVariation"
-        static let volumeVariation = "voicing.volumeVariation"
-        static let keyUpSounds = "voicing.keyUpSounds"
-        static let playOnRepeat = "playOnRepeat"
-        static let bufferFrames = "bufferFrames"
+    /// UserDefaults keys. The hidden ones are part of the documented
+    /// `defaults write` interface, so do not rename them.
+    public enum Key {
+        public static let enabled = "enabled"
+        public static let source = "source"
+        public static let volume = "volume"
+        public static let stereoWidth = "voicing.stereoWidth"
+        public static let pitchVariation = "voicing.pitchVariation"
+        public static let volumeVariation = "voicing.volumeVariation"
+        public static let keyUpSounds = "voicing.keyUpSounds"
+        public static let playOnRepeat = "playOnRepeat"
+        public static let bufferFrames = "bufferFrames"
+        static let requestedInputPermission = "inputPermission.requested"
+        static let schemaVersion = "settingsVersion"
     }
 
     private let defaults: UserDefaults
@@ -47,11 +60,38 @@ public final class Settings {
             Key.stereoWidth: Self.defaultStereoWidth,
             Key.pitchVariation: Self.defaultPitchVariation,
             Key.volumeVariation: Self.defaultVolumeVariation,
-            Key.keyUpSounds: true,
-            Key.playOnRepeat: false,
+            Key.keyUpSounds: Self.defaultKeyUpSounds,
+            Key.playOnRepeat: Self.defaultPlayOnRepeat,
             Key.bufferFrames: Int(Self.defaultBufferFrames),
+            Key.requestedInputPermission: false,
         ])
+        migrate()
     }
+
+    /// One-time fix-ups of stored values. Cheap; runs on every launch.
+    func migrate() {
+        // Schema 1 had Sound and Latency submenus that wrote these keys. The
+        // menus are gone, so drop what they stored and let everyone get the
+        // tuned defaults. Done once: a later `defaults write` by a power user
+        // is kept.
+        if defaults.integer(forKey: Key.schemaVersion) < Self.currentSchemaVersion {
+            for key in [Key.stereoWidth, Key.pitchVariation, Key.volumeVariation,
+                        Key.keyUpSounds, Key.playOnRepeat, Key.bufferFrames] {
+                defaults.removeObject(forKey: key)
+            }
+            defaults.set(Self.currentSchemaVersion, forKey: Key.schemaVersion)
+        }
+        // A built-in preset that no longer exists (renamed or removed in a
+        // newer build) becomes the default preset. User packs are checked
+        // when they load, because their folder can come back.
+        if let raw = defaults.string(forKey: Key.source),
+           case .builtIn(let id)? = SoundSource(storageKey: raw),
+           BuiltInProfiles.profile(id: id) == nil {
+            defaults.set(SoundSource.builtIn(BuiltInProfiles.defaultID).storageKey, forKey: Key.source)
+        }
+    }
+
+    // MARK: Menu-backed settings
 
     /// Master switch. When false the app stops the audio unit and the tap.
     public var enabled: Bool {
@@ -59,12 +99,15 @@ public final class Settings {
         set { defaults.set(newValue, forKey: Key.enabled) }
     }
 
-    /// The selected switch profile or user pack. An unparseable stored value
-    /// (hand-edited defaults, older format) falls back to the default profile.
+    /// The selected preset or user pack. An unparseable value, or a built-in
+    /// id this build does not have, reads as the default preset.
     public var source: SoundSource {
         get {
             if let raw = defaults.string(forKey: Key.source),
                let parsed = SoundSource(storageKey: raw) {
+                if case .builtIn(let id) = parsed, BuiltInProfiles.profile(id: id) == nil {
+                    return .builtIn(BuiltInProfiles.defaultID)
+                }
                 return parsed
             }
             return .builtIn(BuiltInProfiles.defaultID)
@@ -78,46 +121,42 @@ public final class Settings {
         set { defaults.set(Self.clamp01(newValue), forKey: Key.volume) }
     }
 
-    /// Per-keystroke variation. Stored field by field so a future Voicing
-    /// field does not invalidate what is already saved.
+    // MARK: Hidden settings (defaults write only, read at launch)
+
+    /// Per-keystroke variation. Tuned defaults; hidden overrides per field.
     public var voicing: Voicing {
-        get {
-            var v = Voicing()
-            v.stereoWidth = Self.clamp01(defaults.float(forKey: Key.stereoWidth))
-            v.pitchVariation = Self.clamp01(defaults.float(forKey: Key.pitchVariation))
-            v.volumeVariation = Self.clamp01(defaults.float(forKey: Key.volumeVariation))
-            v.keyUpSounds = defaults.bool(forKey: Key.keyUpSounds)
-            return v
-        }
-        set {
-            defaults.set(Self.clamp01(newValue.stereoWidth), forKey: Key.stereoWidth)
-            defaults.set(Self.clamp01(newValue.pitchVariation), forKey: Key.pitchVariation)
-            defaults.set(Self.clamp01(newValue.volumeVariation), forKey: Key.volumeVariation)
-            defaults.set(newValue.keyUpSounds, forKey: Key.keyUpSounds)
-        }
+        var v = Voicing()
+        v.stereoWidth = Self.clamp01(defaults.float(forKey: Key.stereoWidth))
+        v.pitchVariation = Self.clamp01(defaults.float(forKey: Key.pitchVariation))
+        v.volumeVariation = Self.clamp01(defaults.float(forKey: Key.volumeVariation))
+        v.keyUpSounds = defaults.bool(forKey: Key.keyUpSounds)
+        return v
     }
 
     /// Whether auto-repeat key-downs (holding a key) each make a sound.
-    /// Off by default: a real keyboard is silent while a key is held.
+    /// Off: a real keyboard is silent while a key is held.
     public var playOnRepeat: Bool {
-        get { defaults.bool(forKey: Key.playOnRepeat) }
-        set { defaults.set(newValue, forKey: Key.playOnRepeat) }
+        defaults.bool(forKey: Key.playOnRepeat)
     }
 
-    /// Preferred I/O buffer size in frames; always one of `allowedBufferFrames`.
+    /// I/O buffer size in frames; always one of `allowedBufferFrames`.
     public var bufferFrames: UInt32 {
-        get {
-            let raw = defaults.integer(forKey: Key.bufferFrames)
-            guard raw > 0, let value = UInt32(exactly: raw),
-                  Self.allowedBufferFrames.contains(value) else {
-                return Self.defaultBufferFrames
-            }
-            return value
+        let raw = defaults.integer(forKey: Key.bufferFrames)
+        guard raw > 0, let value = UInt32(exactly: raw),
+              Self.allowedBufferFrames.contains(value) else {
+            return Self.defaultBufferFrames
         }
-        set {
-            let value = Self.allowedBufferFrames.contains(newValue) ? newValue : Self.defaultBufferFrames
-            defaults.set(Int(value), forKey: Key.bufferFrames)
-        }
+        return value
+    }
+
+    // MARK: App state
+
+    /// Whether the system Input Monitoring prompt has been shown once. The
+    /// app asks on the first launch only; afterwards the prompt is reached
+    /// through "Grant Input Monitoring…" in the menu.
+    public var hasRequestedInputPermission: Bool {
+        get { defaults.bool(forKey: Key.requestedInputPermission) }
+        set { defaults.set(newValue, forKey: Key.requestedInputPermission) }
     }
 
     private static func clamp01(_ x: Float) -> Float {

@@ -1,10 +1,10 @@
 // Menu-bar icons. Rendered once at launch and reused, so switching state
 // never allocates new images.
 //
-// The SF Symbols set on macOS 13+ has "keyboard" but no badged-exclamation
-// or slashed variant, so those two are composited from "keyboard" here. All
-// three are template images: the menu bar tints them for light/dark mode and
-// for the highlighted state.
+// The SF Symbols set on macOS 13+ has "keyboard" but no badged-exclamation,
+// slashed or dotted variant, so those are composited from "keyboard" here.
+// All are template images: the menu bar tints them for light/dark mode and
+// for the highlighted state. Five images, a few KB in total, made on first use.
 
 import AppKit
 
@@ -12,10 +12,14 @@ enum StatusIcon {
     case normal
     case attention   // Input Monitoring missing or audio output failed
     case disabled    // sounds switched off
+    case normalWithUpdate    // .normal plus a small dot: an update is ready
+    case disabledWithUpdate  // .disabled plus the dot
 
     @MainActor static let images: [StatusIcon: NSImage] = {
         let base = keyboardSymbol()
-        return [.normal: base, .attention: badged(base), .disabled: slashed(base)]
+        let off = slashed(base)
+        return [.normal: base, .attention: badged(base), .disabled: off,
+                .normalWithUpdate: dotted(base), .disabledWithUpdate: dotted(off)]
     }()
 
     @MainActor var image: NSImage { Self.images[self]! }
@@ -52,6 +56,27 @@ enum StatusIcon {
         }
         image.isTemplate = true
         image.accessibilityDescription = "Keyclack needs attention"
+        return image
+    }
+
+    /// Adds a small filled dot at the top right (cut out of the glyph with a
+    /// thin gap), the usual "something new" marker.
+    private static func dotted(_ base: NSImage) -> NSImage {
+        let d: CGFloat = 5.5
+        let size = NSSize(width: (base.size.width + d * 0.5).rounded(.up), height: base.size.height)
+        let image = NSImage(size: size, flipped: false) { _ in
+            base.draw(in: NSRect(origin: .zero, size: base.size))
+            guard let ctx = NSGraphicsContext.current else { return true }
+            let dot = NSRect(x: size.width - d, y: size.height - d, width: d, height: d)
+            ctx.compositingOperation = .clear
+            NSBezierPath(ovalIn: dot.insetBy(dx: -1.2, dy: -1.2)).fill()
+            ctx.compositingOperation = .sourceOver
+            NSColor.black.setFill()
+            NSBezierPath(ovalIn: dot).fill()
+            return true
+        }
+        image.isTemplate = true
+        image.accessibilityDescription = "Keyclack (update available)"
         return image
     }
 
