@@ -1,5 +1,5 @@
 #!/usr/bin/env swift
-// Renders the Keyclack app icon (a cream keycap with a "K" on a charcoal
+// Renders the Clacktile app icon (a cream keycap with a "K" on a charcoal
 // macOS-style tile) with CoreGraphics, writes every size of an .iconset and
 // converts it with iconutil.
 //

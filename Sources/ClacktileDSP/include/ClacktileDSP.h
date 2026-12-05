@@ -1,4 +1,4 @@
-// KeyclackDSP — the real-time half of Keyclack.
+// ClacktileDSP — the real-time half of Clacktile.
 //
 // CONTRACT (do not change signatures without updating docs/ARCHITECTURE.md):
 //
@@ -15,8 +15,8 @@
 //    returns true for that bank's generation.
 //  * All memory the mixer needs is allocated once in kc_mixer_create().
 
-#ifndef KEYCLACK_DSP_H
-#define KEYCLACK_DSP_H
+#ifndef CLACKTILE_DSP_H
+#define CLACKTILE_DSP_H
 
 #include <stdint.h>
 #include <stdbool.h>

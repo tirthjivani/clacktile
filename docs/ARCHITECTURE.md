@@ -1,4 +1,4 @@
-# Keyclack architecture
+# Clacktile architecture
 
 A native macOS menu-bar app that plays mechanical-keyboard switch sounds as you
 type (similar in spirit to Klack). Three hard requirements drive every decision:
@@ -73,8 +73,8 @@ key press costs tens of ms). It is stopped when the user disables sounds.
 
 ## Modules and file ownership
 
-### `Sources/KeyclackDSP` (C) — real-time core
-`include/KeyclackDSP.h` is the contract (already written). Implementation in
+### `Sources/ClacktileDSP` (C) — real-time core
+`include/ClacktileDSP.h` is the contract (already written). Implementation in
 `mixer.c`. Requirements beyond the header comments:
 * Voice: sample pointer, frame count, 32.32 fixed-point position and step
   (rate), per-voice left/right gains (equal-power pan computed at trigger:
@@ -96,7 +96,7 @@ key press costs tens of ms). It is stopped when the user disables sounds.
   acquire/release on head/tail, separate cache lines.
 * Stats counters: relaxed atomics.
 
-### `Sources/KeyclackCore/Synth` — procedural switch sounds
+### `Sources/ClacktileCore/Synth` — procedural switch sounds
 `SwitchProfile.swift`, `BuiltInProfiles.swift`, `SwitchSynth.swift`, `DSPUtil.swift`.
 
 Eight presets, in menu order: `creamy` (default), `thocky`, `clacky`,
@@ -141,19 +141,19 @@ The profile's synthesis types (`Mode`, `Strike`, `Impact`, `NoiseBurst`, ...)
 are public with a memberwise init. Every rendered sample peaks at <= 0.89.
 Render time is 5-8 ms per preset at 48 kHz (10-15 ms at 96 kHz).
 
-### `Sources/KeyclackCore/Packs` — user sound packs
+### `Sources/ClacktileCore/Packs` — user sound packs
 `PackLibrary.swift`, `MechvibesPack.swift`, `AudioDecode.swift`, `UIOHookKeyMap.swift`.
 
 ```swift
 public struct PackInfo: Sendable, Identifiable, Equatable {
-    public enum Format: Sendable { case keyclack, mechvibes }
+    public enum Format: Sendable { case clacktile, mechvibes }
     public let id: String      // "pack:<folder name>"
     public let name: String
     public let url: URL        // the pack folder
     public let format: Format
 }
 public enum PackLibrary {
-    public static var directory: URL { get }        // ~/Library/Application Support/Keyclack/Packs (created on access)
+    public static var directory: URL { get }        // ~/Library/Application Support/Clacktile/Packs (created on access)
     public static func scan() -> [PackInfo]         // sorted by name; unreadable folders skipped
     public static func scan(in root: URL) -> [PackInfo]   // same, any folder (tools/tests)
     public static func load(_ pack: PackInfo, sampleRate: Double) throws -> SoundSet
@@ -176,13 +176,13 @@ Pack files are untrusted input, so decoding is defensive:
 * In a Mechvibes "multi" pack a file that fails (`missingFile`,
   `decodeFailed`, or `conversionFailed` from ffmpeg) only silences its own
   keys; `needsFFmpeg` and a broken "single" file still fail the pack.
-* The ffmpeg WAV cache (`~/Library/Caches/Keyclack`) is pruned after every
+* The ffmpeg WAV cache (`~/Library/Caches/Clacktile`) is pruned after every
   conversion, on the load queue: older versions of the same source, `.tmp-*`
   leftovers older than two conversion timeouts, and entries unused for 30
   days (a cache hit refreshes the date). `PackLibrary.pruneConversionCache`
   runs the age-based part on any folder (used by the bench).
 
-### `Sources/KeyclackCore/Input` — keyboard
+### `Sources/ClacktileCore/Input` — keyboard
 `KeyLayout.swift`, `KeyboardMonitor.swift`, `InputPermission.swift`.
 
 ```swift
@@ -220,7 +220,7 @@ already marked pressed is never dropped: with left/right device bits present
 the release was missed (session switch) and the press plays, as for keyDown;
 without them it is this key's release while the other side is still held.
 
-### `Sources/KeyclackCore/Audio` — engine
+### `Sources/ClacktileCore/Audio` — engine
 `AudioEngine.swift`, `SoundBank.swift`, `OutputDevice.swift`.
 
 ```swift
@@ -253,7 +253,7 @@ public final class AudioEngine: @unchecked Sendable {
     public func latencyReport() -> LatencyReport
     public func stats() -> kc_mixer_stats
 
-    // Offline mode for keyclack-bench (the caller stands in for the I/O thread;
+    // Offline mode for clacktile-bench (the caller stands in for the I/O thread;
     // never used by the app). Real trigger(), load() and bank retirement.
     @discardableResult public func beginOfflineRendering() -> Bool   // false while the AU runs
     public func renderOffline(left: UnsafeMutablePointer<Float>, right: UnsafeMutablePointer<Float>, frames: UInt32)
@@ -295,16 +295,16 @@ change, nominal-rate change, device-alive, and `kAudioDevicePropertyBufferFrameS
 Resampling helper (`Resampler.resample(_:from:to:maxOutput:) -> [Float]`,
 Kaiser-windowed sinc) lives in `Audio/Resampler.swift` and is also used by Packs.
 
-### `Sources/KeyclackCore/Settings.swift`
+### `Sources/ClacktileCore/Settings.swift`
 `Settings` (final class, UserDefaults-backed, main thread). In the menu:
 `enabled`, `source: SoundSource`, `volume` (0...1, default 0.7). Hidden
-(read at launch, `defaults write dev.keyclack.Keyclack <key>`): `voicing.*`
+(read at launch, `defaults write dev.clacktile.Clacktile <key>`): `voicing.*`
 (stereo width, pitch and volume variation 0.5 each, key-up sounds on),
 `playOnRepeat` (false), `bufferFrames` (64/128/256/512, default 64). A
 one-time migration (`settingsVersion` 2) deletes the values the old Sound and
 Latency submenus saved and maps a removed built-in id to the default.
 
-### `Sources/KeyclackCore/Update` — self-updater
+### `Sources/ClacktileCore/Update` — self-updater
 `UpdateConfig.swift`, `UpdateFeed.swift`, `Updater.swift`, `BundleInstaller.swift`.
 * Feed: a JSON appcast (`appcast.json`) at the GitHub latest-release URL,
   overridable with the `UpdateFeedURL` default (the only way `file://` and
@@ -326,7 +326,7 @@ Latency submenus saved and maps a removed built-in id to the default.
 * Timing: one-shot timers, 20 s after launch then every 24 h, silent unless an
   update exists (the icon gets a dot). Installs only on a click.
 
-### `Sources/Keyclack` — the app (AppKit)
+### `Sources/Clacktile` — the app (AppKit)
 `main.swift`, `AppDelegate.swift`, `StatusMenuController.swift`,
 `StatusIcon.swift`, `TapGate.swift`, `UpdateController.swift`,
 `VolumeSliderView.swift`, `LoginItem.swift`. Plus `Resources/Info.plist`.
@@ -334,8 +334,8 @@ Latency submenus saved and maps a removed built-in id to the default.
 The menu (built once; opening it only updates titles, states and visibility):
 
 ```
-Keyclack   On · Creamy                         header (state + active sound)
-Grant Input Monitoring… / Relaunch Keyclack    only while permission is missing
+Clacktile   On · Creamy                         header (state + active sound)
+Grant Input Monitoring… / Relaunch Clacktile    only while permission is missing
 (load / audio error line)                      only when something failed
 ✓ Sounds On                              ⌘E
 🔈 ───────●──── 🔊                              volume slider
@@ -348,17 +348,17 @@ Launch at Login
 Check for Updates…   (→ bold "Install Update X & Relaunch" when one exists)
 (update status line)                           only while checking/installing
 ──────────
-About Keyclack
-Quit Keyclack                            ⌘Q
+About Clacktile
+Quit Clacktile                            ⌘Q
 ```
 The pack list rescans when the submenu opens; picking the active pack again
 reloads it. The keyboard tap is re-checked when the menu opens and on
 `didBecomeActive`.
 
 ### Signing and release (`scripts/`)
-* `build-app.sh`: builds release, assembles `build/Keyclack.app`, writes
+* `build-app.sh`: builds release, assembles `build/Clacktile.app`, writes
   `VERSION` and the commit count into Info.plist, signs with the first of
-  `$KEYCLACK_SIGN_IDENTITY`, Developer ID Application, Apple Development,
+  `$CLACKTILE_SIGN_IDENTITY`, Developer ID Application, Apple Development,
   else ad-hoc (loud warning); a forbidden identity is refused by name or hash.
   Real identities get the hardened runtime. Verifies the signature at the end.
 * `release.sh <version> [--notes …] [--dry-run]`: clean-tree preflight, bump
@@ -370,7 +370,7 @@ reloads it. The keyboard tap is re-checked when the menu opens and on
   (`--check` compares the keychain key with `UpdateConfig`). Details in
   `docs/RELEASING.md`.
 
-### `Sources/keyclack-bench`
+### `Sources/clacktile-bench`
 Self-test + benchmark executable (`--selftest`, `--bench`, `--memory`,
 `--latency`, `--previews <dir>`, `--update-test`; default = selftest, bench,
 memory and latency). Exit non-zero on any failed check.

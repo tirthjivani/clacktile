@@ -8,11 +8,11 @@
 //                      calls `engine.trigger` (wait-free, no allocation).
 //  * loadQueue       - renders a built-in profile or decodes a pack into a
 //                      transient SoundSet, then hops back to main.
-//  * CoreAudio I/O   - inside AudioEngine/KeyclackDSP; never touched here.
+//  * CoreAudio I/O   - inside AudioEngine/ClacktileDSP; never touched here.
 
 import AppKit
-import KeyclackCore
-import KeyclackDSP
+import ClacktileCore
+import ClacktileDSP
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -47,7 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Serial: two quick selections never render concurrently (which would
     /// briefly double the transient memory), and results arrive in order.
-    private let loadQueue = DispatchQueue(label: "dev.keyclack.sound-load", qos: .userInitiated)
+    private let loadQueue = DispatchQueue(label: "dev.clacktile.sound-load", qos: .userInitiated)
     /// Bumped for every load request; a finished load whose generation is not
     /// the latest is discarded (the user picked something else meanwhile).
     private var loadGeneration: UInt64 = 0
@@ -133,7 +133,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Brings engine, tap and gate in line with `settings.enabled`.
     ///
     /// Disabled means *off*: the audio unit is stopped (no render callbacks,
-    /// zero CPU) and the event tap is removed as well, so Keyclack is not in
+    /// zero CPU) and the event tap is removed as well, so Clacktile is not in
     /// the system's input path at all. Re-creating the tap on enable costs a
     /// few milliseconds, once, which is a better trade than a tap that sees
     /// every keystroke only to ignore it. The sound bank stays loaded so
@@ -368,7 +368,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             menuController.refreshStatusItem()
             if reason == .userPick {
                 showAlert(title: "Couldn’t load “\(name)”",
-                          message: "\(failure.message)\n\nKeyclack switched back to \(displayName(for: fallback)).",
+                          message: "\(failure.message)\n\nClacktile switched back to \(displayName(for: fallback)).",
                           style: .warning)
             }
         }
@@ -485,8 +485,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func promptLoginItemApproval() {
         let response = showAlert(
-            title: "Allow Keyclack to open at login",
-            message: "macOS needs your approval. Turn Keyclack on in System Settings > General > Login Items.",
+            title: "Allow Clacktile to open at login",
+            message: "macOS needs your approval. Turn Clacktile on in System Settings > General > Login Items.",
             style: .informational,
             buttons: ["Open Login Items", "Later"])
         if response == .alertFirstButtonReturn {
@@ -495,7 +495,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// The user asked: show the system prompt again (it only appears if
-    /// macOS has not recorded a decision; otherwise it just lists Keyclack
+    /// macOS has not recorded a decision; otherwise it just lists Clacktile
     /// in System Settings) and open the Input Monitoring pane.
     func grantInputMonitoring() {
         settings.hasRequestedInputPermission = true
@@ -518,7 +518,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             task.arguments = [
                 "-c",
                 "while /bin/kill -0 \"$1\" 2>/dev/null; do /bin/sleep 0.1; done; exec /usr/bin/open -n \"$2\"",
-                "keyclack-relaunch",
+                "clacktile-relaunch",
                 String(ProcessInfo.processInfo.processIdentifier),
                 bundleURL.path,
             ]
@@ -531,8 +531,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         do {
             try task.run()
         } catch {
-            showAlert(title: "Couldn’t relaunch Keyclack",
-                      message: "\(error.localizedDescription)\n\nQuit and open Keyclack again manually.",
+            showAlert(title: "Couldn’t relaunch Clacktile",
+                      message: "\(error.localizedDescription)\n\nQuit and open Clacktile again manually.",
                       style: .warning)
             return
         }

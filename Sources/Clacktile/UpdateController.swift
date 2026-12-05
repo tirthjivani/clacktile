@@ -1,13 +1,13 @@
 // The app side of self-updates: when to check, what the menu shows, and the
 // "Install Update & Relaunch" click. All logic that touches the network or
-// the disk is in KeyclackCore/Update and runs on a utility queue.
+// the disk is in ClacktileCore/Update and runs on a utility queue.
 //
 // Policy:
 //  * automatic checks 20 s after launch, then every 24 h - one one-shot
 //    timer at a time, never firing more than once a day; silent unless an
 //    update is found (then the menu item changes and the icon gets a dot);
 //  * "Check for Updates…" reports the result in a small alert;
-//  * an update is only ever installed when the user clicks, so Keyclack
+//  * an update is only ever installed when the user clicks, so Clacktile
 //    never relaunches by surprise while someone is typing.
 //
 // Memory: nothing is kept between checks. Each check builds an Updater,
@@ -15,7 +15,7 @@
 // the small decoded feed while an update is waiting.
 
 import AppKit
-import KeyclackCore
+import ClacktileCore
 
 @MainActor
 final class UpdateController: NSObject {
@@ -34,7 +34,7 @@ final class UpdateController: NSObject {
 
     private unowned let app: AppDelegate
     private var timer: Timer?
-    private let queue = DispatchQueue(label: "dev.keyclack.updater", qos: .utility)
+    private let queue = DispatchQueue(label: "dev.clacktile.updater", qos: .utility)
 
     init(app: AppDelegate) {
         self.app = app
@@ -133,13 +133,13 @@ final class UpdateController: NSObject {
             state = .idle
             if userInitiated {
                 app.showAlert(title: "You’re up to date",
-                              message: "Keyclack \(config.currentVersion) (\(config.currentBuild)) is the newest version.",
+                              message: "Clacktile \(config.currentVersion) (\(config.currentBuild)) is the newest version.",
                               style: .informational)
             }
         case .success(.requiresNewerSystem(let feed)):
             state = .idle
             if userInitiated {
-                app.showAlert(title: "Keyclack \(feed.version) needs a newer macOS",
+                app.showAlert(title: "Clacktile \(feed.version) needs a newer macOS",
                               message: "It requires macOS \(feed.minimumSystemVersion ?? "?") or later. You can keep using this version.",
                               style: .informational)
             }
@@ -153,12 +153,12 @@ final class UpdateController: NSObject {
     }
 
     private func offerInstall(_ feed: UpdateFeed) {
-        var message = "You have \(UpdateConfig.forRunningApp().currentVersion). Keyclack will quit, update and reopen in a few seconds."
+        var message = "You have \(UpdateConfig.forRunningApp().currentVersion). Clacktile will quit, update and reopen in a few seconds."
         if let notes = feed.notes?.trimmingCharacters(in: .whitespacesAndNewlines), !notes.isEmpty {
             let short = notes.count > 600 ? String(notes.prefix(599)) + "…" : notes
             message = short + "\n\n" + message
         }
-        let response = app.showAlert(title: "Keyclack \(feed.version) is available", message: message,
+        let response = app.showAlert(title: "Clacktile \(feed.version) is available", message: message,
                                      style: .informational, buttons: ["Install & Relaunch", "Later"])
         if response == .alertFirstButtonReturn {
             install()
@@ -215,7 +215,7 @@ final class UpdateController: NSObject {
 
     private func installFailed(_ error: UpdateError, feed: UpdateFeed) {
         state = .available(feed)
-        app.showAlert(title: "Couldn’t install Keyclack \(feed.version)",
+        app.showAlert(title: "Couldn’t install Clacktile \(feed.version)",
                       message: "\(error.localizedDescription)\n\nYour current version keeps working.",
                       style: .warning)
     }

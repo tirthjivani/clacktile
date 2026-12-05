@@ -2,25 +2,25 @@
 import PackageDescription
 
 let package = Package(
-    name: "Keyclack",
+    name: "Clacktile",
     platforms: [.macOS(.v13)],
     products: [
-        .executable(name: "Keyclack", targets: ["Keyclack"]),
-        .executable(name: "keyclack-bench", targets: ["keyclack-bench"]),
+        .executable(name: "Clacktile", targets: ["Clacktile"]),
+        .executable(name: "clacktile-bench", targets: ["clacktile-bench"]),
     ],
     targets: [
         // Real-time audio core in plain C: lock-free trigger queues + voice mixer.
         // Nothing in here allocates, locks, or touches the Swift/ObjC runtime.
         .target(
-            name: "KeyclackDSP",
-            path: "Sources/KeyclackDSP",
+            name: "ClacktileDSP",
+            path: "Sources/ClacktileDSP",
             cSettings: [.unsafeFlags(["-O3", "-ffast-math", "-fno-exceptions"])]
         ),
         // Everything that is not UI: audio engine, synth, input, packs, settings model.
         .target(
-            name: "KeyclackCore",
-            dependencies: ["KeyclackDSP"],
-            path: "Sources/KeyclackCore",
+            name: "ClacktileCore",
+            dependencies: ["ClacktileDSP"],
+            path: "Sources/ClacktileCore",
             swiftSettings: [.unsafeFlags(["-Ounchecked"], .when(configuration: .release))],
             linkerSettings: [
                 .linkedFramework("AudioToolbox"),
@@ -32,9 +32,9 @@ let package = Package(
         ),
         // The menu-bar app (AppKit only, no SwiftUI: keeps the resident footprint small).
         .executableTarget(
-            name: "Keyclack",
-            dependencies: ["KeyclackCore"],
-            path: "Sources/Keyclack",
+            name: "Clacktile",
+            dependencies: ["ClacktileCore"],
+            path: "Sources/Clacktile",
             linkerSettings: [
                 .linkedFramework("AppKit"),
                 .linkedFramework("ServiceManagement"),
@@ -42,9 +42,9 @@ let package = Package(
         ),
         // Headless self-test + benchmark: latency, render cost, memory stability, preview WAVs.
         .executableTarget(
-            name: "keyclack-bench",
-            dependencies: ["KeyclackCore", "KeyclackDSP"],
-            path: "Sources/keyclack-bench"
+            name: "clacktile-bench",
+            dependencies: ["ClacktileCore", "ClacktileDSP"],
+            path: "Sources/clacktile-bench"
         ),
     ]
 )

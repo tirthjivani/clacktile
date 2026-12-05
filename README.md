@@ -1,4 +1,4 @@
-# Keyclack
+# Clacktile
 
 A native macOS menu-bar app that plays mechanical-keyboard switch sounds while
 you type, in the spirit of [Klack](https://tryklack.com/). Three goals shape the
@@ -15,10 +15,10 @@ its core. It needs macOS 13 or later and is built and tested on Apple Silicon.
 
 ## Install
 
-Download `Keyclack-<version>.zip` from the
-[latest release](https://github.com/tirthjivani/keyclack/releases/latest),
-unzip it and move **Keyclack.app** to Applications (or `~/Applications`), then
-open it. Keyclack lives in the menu bar; there is no Dock icon. After that it
+Download `Clacktile-<version>.zip` from the
+[latest release](https://github.com/tirthjivani/clacktile/releases/latest),
+unzip it and move **Clacktile.app** to Applications (or `~/Applications`), then
+open it. Clacktile lives in the menu bar; there is no Dock icon. After that it
 keeps itself up to date (see [Updates](#updates)).
 
 ## Build and run
@@ -27,7 +27,7 @@ You only need the Command Line Tools (`xcode-select --install`). Xcode is not
 required.
 
 ```sh
-scripts/build-app.sh            # builds build/Keyclack.app
+scripts/build-app.sh            # builds build/Clacktile.app
 scripts/build-app.sh --run      # ...and launches it
 scripts/build-app.sh --install  # ...and copies it to /Applications (or ~/Applications)
 scripts/build-app.sh --universal --install --run   # arm64 + x86_64
@@ -39,14 +39,14 @@ HEAD`) into its Info.plist, renders the icon if it is missing, writes a dSYM,
 strips local symbols, signs the app and checks the signature. At the end it
 prints the app's path, version, signer and binary size.
 
-For development, `swift run Keyclack` starts the bare binary. Launch at Login
+For development, `swift run Clacktile` starts the bare binary. Launch at Login
 and updates only work from the `.app`.
 
 ### Signing
 
 `build-app.sh` picks the signing identity by itself, in this order:
 
-1. `KEYCLACK_SIGN_IDENTITY`, if set (a name or SHA-1 hash from
+1. `CLACKTILE_SIGN_IDENTITY`, if set (a name or SHA-1 hash from
    `security find-identity -v -p codesigning`; `-` forces ad-hoc);
 2. a **Developer ID Application** certificate (paid Apple Developer Program);
 3. an **Apple Development** certificate (free with any Apple ID);
@@ -57,7 +57,7 @@ What each one means for you:
 - **Ad-hoc** (no certificate): runs on the Mac that built it. macOS ties the
   Input Monitoring permission to the code signature, and an ad-hoc signature
   changes with every build, so after each rebuild *or update* you have to
-  turn Keyclack on again in System Settings (if it is listed but not working,
+  turn Clacktile on again in System Settings (if it is listed but not working,
   remove it with "–" and add it again).
 - **Apple Development** (free): install Xcode, add your Apple ID in
   Xcode → Settings → Accounts, click *Manage Certificates…* → *+* →
@@ -70,30 +70,30 @@ What each one means for you:
 
 ## Permissions
 
-Keyclack only **listens** to key events. It uses a listen-only event tap, so it
+Clacktile only **listens** to key events. It uses a listen-only event tap, so it
 never changes or blocks your input. macOS requires **Input Monitoring**
 permission for this:
 
-1. The first time Keyclack launches, macOS asks for permission (only then;
+1. The first time Clacktile launches, macOS asks for permission (only then;
    it does not ask again on every launch). If you dismissed that prompt,
    choose **Grant Input Monitoring…** in the menu.
-2. Turn on Keyclack in System Settings → Privacy & Security → Input Monitoring.
+2. Turn on Clacktile in System Settings → Privacy & Security → Input Monitoring.
 3. While permission is missing, the menu-bar icon shows a "!" badge and
-   Keyclack checks again every 1.5 s, and also whenever you open the menu or
+   Clacktile checks again every 1.5 s, and also whenever you open the menu or
    come back to it. It usually starts working without a relaunch. If it does
-   not, choose **Relaunch Keyclack**.
+   not, choose **Relaunch Clacktile**.
 
-Keyclack does not record, store or send anything you type. It only uses each
+Clacktile does not record, store or send anything you type. It only uses each
 key's code to pick a sound, and only while the event is being handled.
 
-## Using Keyclack
+## Using Clacktile
 
 Click the keyboard icon in the menu bar. The menu has only what you need:
 
-- **Keyclack · On · Creamy**: the header shows whether sounds are on and
+- **Clacktile · On · Creamy**: the header shows whether sounds are on and
   which sound is playing.
 - **Sounds On** (⌘E): when off, the audio unit and the keyboard tap both stop,
-  so Keyclack uses no CPU.
+  so Clacktile uses no CPU.
 - **Volume**: drag to change it live. When you let go, it plays one test
   keystroke.
 - **The sounds** (Creamy, Thocky, Clacky, Clicky, Poppy, Marbly, Silent,
@@ -106,10 +106,10 @@ Click the keyboard icon in the menu bar. The menu has only what you need:
 - **Launch at Login**: uses `SMAppService`. If macOS asks for approval, the
   menu takes you to Login Items settings.
 - **Check for Updates…**: see [Updates](#updates).
-- **Quit Keyclack** (⌘Q).
+- **Quit Clacktile** (⌘Q).
 
 Two items only appear when they matter: **Grant Input Monitoring…** (and
-**Relaunch Keyclack**) while macOS has not given Keyclack keyboard access,
+**Relaunch Clacktile**) while macOS has not given Clacktile keyboard access,
 and a **Bluetooth output adds ~150 ms delay** note while the sound goes to a
 Bluetooth device.
 
@@ -119,39 +119,39 @@ can still change it, see [Hidden settings](#hidden-settings).
 
 ### Updates
 
-Keyclack checks for a new version 20 seconds after it starts and then once a
+Clacktile checks for a new version 20 seconds after it starts and then once a
 day, silently. When one is available the menu-bar icon gets a small dot and
 the menu item becomes **Install Update 1.0.1 & Relaunch**. Nothing is
-installed until you click it, so Keyclack never restarts while you are typing.
+installed until you click it, so Clacktile never restarts while you are typing.
 *Check for Updates…* checks right away and tells you the result.
 
 Installing downloads the new zip, checks it, swaps the app in place (wherever
 you keep it, as long as that folder is writable) and reopens it, in a few
 seconds. Every update is verified before anything is replaced:
 
-- the download must be signed with Keyclack's release key (Ed25519; the
+- the download must be signed with Clacktile's release key (Ed25519; the
   public key is built into the app) and match the size and SHA-256 published
   with it;
-- the app inside must be Keyclack (`dev.keyclack.Keyclack`) with exactly the
+- the app inside must be Clacktile (`dev.clacktile.Clacktile`) with exactly the
   advertised version, have a valid code signature, and - when your copy is
   signed with a real certificate - be signed by the same developer;
 - older or equal builds are refused, and only HTTPS is used.
 
 The check is a single small download done by a short-lived `curl` process, so
-Keyclack's memory does not grow with update checks. If the app runs from a
-disk image or a translocated (quarantined) location, Keyclack asks you to move
+Clacktile's memory does not grow with update checks. If the app runs from a
+disk image or a translocated (quarantined) location, Clacktile asks you to move
 it to Applications first. A log of installs is kept in
-`~/Library/Caches/Keyclack/Updates/install.log`.
+`~/Library/Caches/Clacktile/Updates/install.log`.
 
 To test updates against your own feed:
-`defaults write dev.keyclack.Keyclack UpdateFeedURL <url>` (also accepts
+`defaults write dev.clacktile.Clacktile UpdateFeedURL <url>` (also accepts
 `file://` and `http://127.0.0.1` URLs; signatures are still required).
-`defaults delete dev.keyclack.Keyclack UpdateFeedURL` goes back to normal.
+`defaults delete dev.clacktile.Clacktile UpdateFeedURL` goes back to normal.
 
 ### Hidden settings
 
-These are read at launch; quit and reopen Keyclack after changing them.
-`defaults delete dev.keyclack.Keyclack <key>` restores the built-in value.
+These are read at launch; quit and reopen Clacktile after changing them.
+`defaults delete dev.clacktile.Clacktile <key>` restores the built-in value.
 
 | Key | Built-in | Meaning |
 |-----|---------:|---------|
@@ -163,8 +163,8 @@ These are read at launch; quit and reopen Keyclack after changing them.
 | `bufferFrames` | 64 | audio buffer: 64, 128, 256 or 512 frames (64 ≈ 1.3 ms at 48 kHz) |
 
 ```sh
-defaults write dev.keyclack.Keyclack voicing.stereoWidth -float 0.8
-defaults write dev.keyclack.Keyclack playOnRepeat -bool true
+defaults write dev.clacktile.Clacktile voicing.stereoWidth -float 0.8
+defaults write dev.clacktile.Clacktile playOnRepeat -bool true
 ```
 
 ### Built-in sounds
@@ -195,12 +195,12 @@ about 5–8 ms (48 kHz) and takes about 0.9 MB.
 
 ### Custom sound packs
 
-Put pack folders in `~/Library/Application Support/Keyclack/Packs` (use
+Put pack folders in `~/Library/Application Support/Clacktile/Packs` (use
 *Custom Sounds → Open Sounds Folder…*); they show up the next time you open
 the submenu. Mechvibes packs work as-is.
-The native Keyclack pack layout and the supported audio formats are described
+The native Clacktile pack layout and the supported audio formats are described
 in [docs/SOUND_PACKS.md](docs/SOUND_PACKS.md). If a pack cannot be loaded, the
-menu shows why and Keyclack switches back to the default sound.
+menu shows why and Clacktile switches back to the default sound.
 
 Packs are treated as untrusted files. In a Mechvibes "multi" pack, a missing
 or broken file (including a corrupt `.ogg` that ffmpeg cannot convert) only
@@ -208,7 +208,7 @@ silences the keys that use it. Files with impossible sample rates or garbage
 sample values are rejected instead of being allowed to eat memory or mute the
 rest of the pack, and symlinks that lead out of the pack folder are ignored.
 Ogg/Opus files are converted once with ffmpeg (if installed) into
-`~/Library/Caches/Keyclack`; that cache cleans up after itself (conversions
+`~/Library/Caches/Clacktile`; that cache cleans up after itself (conversions
 unused for 30 days and leftovers from interrupted conversions are deleted).
 
 ## Latency
@@ -233,7 +233,7 @@ key press → event tap (listen-only, own high-priority thread)
   | 256    | ≈ 5.3 ms  | |
   | 512    | ≈ 10.7 ms | fewest wake-ups, saves power |
 
-  `keyclack-bench --latency` prints the total estimate for your output
+  `clacktile-bench --latency` prints the total estimate for your output
   device: two buffers plus the device's own latency, safety offset and
   stream latency.
   Measured on a MacBook Air's built-in speakers at 48 kHz with a 64-frame
@@ -244,7 +244,7 @@ key press → event tap (listen-only, own high-priority thread)
 - **Bluetooth adds about 100–200 ms**, and no app can remove it (the delay is
   in the Bluetooth codec). The menu says so when the output is Bluetooth.
   For an instant feel, use built-in speakers or wired/USB audio.
-- Keyclack follows changes to the default output device and sample rate, and
+- Clacktile follows changes to the default output device and sample rate, and
   restarts audio after sleep.
 
 ## Memory design
@@ -264,26 +264,26 @@ key press → event tap (listen-only, own high-priority thread)
 - On every key press, nothing allocates: not the keyboard thread, not the
   audio thread, not the mixer. Typing for hours does not change the memory
   footprint.
-- To switch sounds, Keyclack builds the new set in the background, swaps it in
+- To switch sounds, Clacktile builds the new set in the background, swaps it in
   atomically, and frees the old one once the audio thread has let go of it. So
   memory goes back to the same level after each switch.
 - The menu is built once and only updated in place when it opens.
 - Measured: 1,000,000 keystrokes change the footprint by 0 KB; 2,000,000
   keystrokes with 300 sound switches mixed in never rise above the warmed-up
-  level (`keyclack-bench --memory` fails above +256 KB). Update checks run in
+  level (`clacktile-bench --memory` fails above +256 KB). Update checks run in
   a short-lived `curl` process, so 40 checks change it by 0 KB. The running
   app sits at about 16.5 MB, most of it AppKit itself.
 
 ## Self-test and benchmark
 
 ```sh
-swift run -c release keyclack-bench               # self-test + benchmarks + memory + latency
-swift run -c release keyclack-bench --selftest
-swift run -c release keyclack-bench --bench       # render cost per preset / mixer throughput
-swift run -c release keyclack-bench --memory      # checks the footprint stays flat under heavy typing
-swift run -c release keyclack-bench --latency     # output device latency report
-swift run -c release keyclack-bench --previews ~/Desktop/keyclack-previews   # write WAV previews of every preset
-swift run -c release keyclack-bench --update-test # self-updater end to end (temp files only)
+swift run -c release clacktile-bench               # self-test + benchmarks + memory + latency
+swift run -c release clacktile-bench --selftest
+swift run -c release clacktile-bench --bench       # render cost per preset / mixer throughput
+swift run -c release clacktile-bench --memory      # checks the footprint stays flat under heavy typing
+swift run -c release clacktile-bench --latency     # output device latency report
+swift run -c release clacktile-bench --previews ~/Desktop/clacktile-previews   # write WAV previews of every preset
+swift run -c release clacktile-bench --update-test # self-updater end to end (temp files only)
 ```
 
 It exits with a non-zero status if any check fails. The self-test also feeds
@@ -297,7 +297,7 @@ on the spot, and runs the real updater against them over `file://` and a
 local `python3 -m http.server`: bad signatures, wrong checksums, wrong bundle
 ids, tampered code signatures and downgrades must all be refused, and the
 install helper must swap a fake installed app while a stand-in process plays
-the running Keyclack.
+the running Clacktile.
 
 ## Releasing
 
@@ -312,11 +312,11 @@ update-signing key, and moving to a paid Developer ID with notarization.
 ## Project layout
 
 ```
-Sources/KeyclackDSP     C real-time mixer (lock-free queues, voices, limiter)
-Sources/KeyclackCore    audio engine, sound synth, packs, keyboard input, settings,
+Sources/ClacktileDSP     C real-time mixer (lock-free queues, voices, limiter)
+Sources/ClacktileCore    audio engine, sound synth, packs, keyboard input, settings,
                         Update/ (feed, Ed25519 verification, bundle swap)
-Sources/Keyclack        the menu-bar app (AppKit)
-Sources/keyclack-bench  self-test and benchmark tool
+Sources/Clacktile        the menu-bar app (AppKit)
+Sources/clacktile-bench  self-test and benchmark tool
 Resources/Info.plist    bundle metadata (LSUIElement menu-bar app)
 VERSION                 marketing version (build number = git commit count)
 scripts/                build-app.sh, release.sh, sign-update.swift,

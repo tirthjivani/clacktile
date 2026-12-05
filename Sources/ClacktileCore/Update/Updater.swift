@@ -4,7 +4,7 @@
 // so the app runs it on a background queue and the self-test runs it inline.
 // No Sparkle, no XPC service, no framework, and no URLSession: transfers run
 // in a short-lived curl child process (see `Fetch`), so nothing (connections,
-// caches, CFNetwork state) stays resident in Keyclack between daily checks.
+// caches, CFNetwork state) stays resident in Clacktile between daily checks.
 //
 // Trust chain for an update, in order:
 //  1. the feed and the archive URL are HTTPS (test override aside), and
@@ -57,11 +57,11 @@ public enum UpdateError: Error, LocalizedError, Equatable {
         case .checksumMismatch: return "The download’s checksum doesn’t match the feed."
         case .badSignature: return "The download’s signature is not valid. It was not installed."
         case .unpackFailed(let m): return "Couldn’t unpack the update: \(m)"
-        case .bundleInvalid(let m): return "The update is not a valid Keyclack app: \(m)"
+        case .bundleInvalid(let m): return "The update is not a valid Clacktile app: \(m)"
         case .wrongBundleIdentifier(let id): return "The update is a different app (\(id))."
         case .versionMismatch(let m): return "The update’s version doesn’t match the feed (\(m))."
         case .codeSignatureInvalid(let m): return "The update’s code signature is not valid: \(m)"
-        case .signerMismatch: return "The update is signed by a different developer than this copy of Keyclack."
+        case .signerMismatch: return "The update is signed by a different developer than this copy of Clacktile."
         case .notInstallable(let m): return m
         case .installFailed(let m): return "Couldn’t install the update: \(m)"
         }
@@ -136,7 +136,7 @@ public final class Updater {
 
     func download(_ feed: UpdateFeed, into dir: URL) throws -> URL {
         guard let url = feed.archiveURL, config.permits(url) else { throw UpdateError.insecureURL(feed.url) }
-        let dest = dir.appendingPathComponent("Keyclack-\(feed.version).zip")
+        let dest = dir.appendingPathComponent("Clacktile-\(feed.version).zip")
         try Fetch.file(from: url, to: dest, maxBytes: min(feed.length, UpdateConfig.maxArchiveBytes), config: config)
         return dest
     }
@@ -181,7 +181,7 @@ public final class Updater {
 /// Measured on macOS 27 (M4): the first URLSession request in a process
 /// costs ~0.8 MB that is never given back, and every further session - even
 /// an ephemeral one invalidated right after its request - leaves ~25 KB
-/// behind in CFNetwork. A child process keeps Keyclack's own footprint
+/// behind in CFNetwork. A child process keeps Clacktile's own footprint
 /// exactly flat: whatever the transfer needs is freed when curl exits.
 /// The system curl validates TLS against the system trust store
 /// (SecureTransport), ignores ~/.curlrc (-q) and runs with an empty

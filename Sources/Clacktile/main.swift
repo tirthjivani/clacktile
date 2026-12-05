@@ -1,4 +1,4 @@
-// Keyclack entry point. A plain AppKit run loop with no storyboard, no
+// Clacktile entry point. A plain AppKit run loop with no storyboard, no
 // SwiftUI and no Combine: the resident footprint is the AppKit baseline plus
 // one sound bank.
 

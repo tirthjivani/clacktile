@@ -2,8 +2,8 @@
 //
 // Few options on purpose:
 //
-//   Keyclack   On · Creamy
-//   Grant Input Monitoring… / Relaunch Keyclack     (only while needed)
+//   Clacktile   On · Creamy
+//   Grant Input Monitoring… / Relaunch Clacktile     (only while needed)
 //   ✓ Sounds On                               ⌘E
 //   🔈 ───────●──── 🔊
 //   Bluetooth output adds ~150 ms delay             (only on Bluetooth)
@@ -15,8 +15,8 @@
 //   Check for Updates…   →   Install Update 1.0.1 & Relaunch (bold)
 //   Downloading update…                             (only while installing)
 //   ──────────
-//   About Keyclack
-//   Quit Keyclack                             ⌘Q
+//   About Clacktile
+//   Quit Clacktile                             ⌘Q
 //
 // The NSMenu is built exactly once. Opening it only flips titles, states and
 // visibility in menuNeedsUpdate(_:); the one part that is ever rebuilt is the
@@ -26,7 +26,7 @@
 // flat-footprint requirement.
 
 import AppKit
-import KeyclackCore
+import ClacktileCore
 
 @MainActor
 final class StatusMenuController: NSObject, NSMenuDelegate {
@@ -62,7 +62,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         super.init()
         statusItem.behavior = .terminationOnRemoval
-        statusItem.button?.toolTip = "Keyclack"
+        statusItem.button?.toolTip = "Clacktile"
         menu.delegate = self
         customMenu.delegate = self
         // States and enabled flags are managed explicitly; autoenabling would
@@ -89,7 +89,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         }
         button.image = icon.image
         button.appearsDisabled = !app.isEnabled
-        var tip = "Keyclack — " + stateText
+        var tip = "Clacktile — " + stateText
         if let update = app.updates?.availableUpdate { tip += "\nUpdate \(update.version) available" }
         button.toolTip = tip
         if updateItem != nil { refreshUpdateItems() }
@@ -98,15 +98,15 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     // MARK: - Building (once)
 
     private func buildMenu() {
-        headerItem = infoItem("Keyclack")
+        headerItem = infoItem("Clacktile")
         menu.addItem(headerItem)
 
         // Only while the keyboard tap is down.
         grantPermissionItem = actionItem("Grant Input Monitoring…", #selector(grantPermission))
         grantPermissionItem.image = symbol("exclamationmark.triangle")
-        grantPermissionItem.toolTip = "Opens System Settings > Privacy & Security > Input Monitoring. Turn Keyclack on there."
+        grantPermissionItem.toolTip = "Opens System Settings > Privacy & Security > Input Monitoring. Turn Clacktile on there."
         menu.addItem(grantPermissionItem)
-        relaunchItem = actionItem("Relaunch Keyclack", #selector(relaunch))
+        relaunchItem = actionItem("Relaunch Clacktile", #selector(relaunch))
         relaunchItem.toolTip = "If sounds don’t start within a few seconds of granting access, a relaunch makes macOS apply it."
         menu.addItem(relaunchItem)
 
@@ -162,8 +162,8 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         menu.addItem(updateStatusItem)
 
         menu.addItem(.separator())
-        menu.addItem(actionItem("About Keyclack", #selector(showAbout)))
-        menu.addItem(actionItem("Quit Keyclack", #selector(quit), key: "q"))
+        menu.addItem(actionItem("About Clacktile", #selector(showAbout)))
+        menu.addItem(actionItem("Quit Clacktile", #selector(quit), key: "q"))
     }
 
     /// Replaces the pack radio items in the submenu. Only runs when the
@@ -239,7 +239,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
 
     private func headerTitle() -> NSAttributedString {
         let title = NSMutableAttributedString(
-            string: "Keyclack",
+            string: "Clacktile",
             attributes: [.font: NSFont.menuFont(ofSize: 0).bold(),
                          .foregroundColor: NSColor.labelColor])
         title.append(NSAttributedString(
@@ -274,7 +274,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
             loginItem.state = .off
             loginItem.isEnabled = false
             loginItem.title = "Launch at Login"
-            loginItem.toolTip = "Available when running Keyclack.app (see scripts/build-app.sh)."
+            loginItem.toolTip = "Available when running Clacktile.app (see scripts/build-app.sh)."
             return
         }
         loginItem.isEnabled = true
@@ -286,7 +286,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         case .requiresApproval:
             loginItem.state = .mixed
             loginItem.title = "Launch at Login (Needs Approval…)"
-            loginItem.toolTip = "Allow Keyclack in System Settings > General > Login Items."
+            loginItem.toolTip = "Allow Clacktile in System Settings > General > Login Items."
         case .disabled, .unavailable:
             loginItem.state = .off
             loginItem.title = "Launch at Login"

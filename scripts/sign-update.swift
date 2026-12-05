@@ -1,4 +1,4 @@
-// Ed25519 helper for Keyclack's self-updater (CryptoKit, no dependencies).
+// Ed25519 helper for Clacktile's self-updater (CryptoKit, no dependencies).
 //
 //   swift scripts/sign-update.swift generate          < /dev/null  > private.b64
 //   swift scripts/sign-update.swift public            < private.b64
@@ -12,8 +12,8 @@
 // in `ps` or shell history. scripts/release.sh pipes it straight from the
 // login keychain:
 //
-//   security find-generic-password -s dev.keyclack.update-signing \
-//       -a ed25519-private -w | swift scripts/sign-update.swift sign build/Keyclack-1.0.1.zip
+//   security find-generic-password -s dev.clacktile.update-signing \
+//       -a ed25519-private -w | swift scripts/sign-update.swift sign build/Clacktile-1.0.1.zip
 //
 // `generate` prints a NEW private key to stdout; only ever pipe it into the
 // keychain (scripts/generate-update-key.sh does that), never to a terminal.

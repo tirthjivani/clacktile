@@ -143,7 +143,7 @@ public final class KeyboardMonitor: @unchecked Sendable {
         // The thread captures only the session, never the monitor, so it
         // cannot keep a forgotten monitor alive.
         let thread = Thread { KeyboardMonitor.runTapThread(session) }
-        thread.name = "Keyclack.KeyboardMonitor"
+        thread.name = "Clacktile.KeyboardMonitor"
         thread.qualityOfService = .userInteractive
         thread.start()
         session.ready.wait()
@@ -317,7 +317,7 @@ public final class KeyboardMonitor: @unchecked Sendable {
     /// What a flagsChanged for a sided modifier (or fn) means, given whether
     /// the key was already marked pressed. nil = nothing to play (a repeated
     /// release, or a code that is not a modifier). Pure and allocation-free;
-    /// public so keyclack-bench can test it without a real event tap.
+    /// public so clacktile-bench can test it without a real event tap.
     ///
     /// A flagsChanged names the key that changed, so a second "down" for a key
     /// already marked pressed is never a no-op:

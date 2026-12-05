@@ -3,7 +3,7 @@
 // The menu exposes only three choices: sounds on/off, volume and the sound
 // (a built-in preset or a user pack). Everything else is tuned once and
 // hard-coded here. The tuned values can still be overridden by power users
-// with `defaults write dev.keyclack.Keyclack <key> <value>` (see the README,
+// with `defaults write dev.clacktile.Clacktile <key> <value>` (see the README,
 // "Hidden settings"); they are read once at launch.
 //
 // Threading: main thread only. Nothing on the event-tap thread or the audio

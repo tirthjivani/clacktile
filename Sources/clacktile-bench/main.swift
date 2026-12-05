@@ -1,12 +1,12 @@
-// keyclack-bench: headless self-test and benchmark for Keyclack.
+// clacktile-bench: headless self-test and benchmark for Clacktile.
 //
-//   keyclack-bench                  selftest + bench + memory + latency
-//   keyclack-bench --selftest       correctness checks (no audio device)
-//   keyclack-bench --bench          render / synth / trigger cost
-//   keyclack-bench --memory         footprint stability under 2M keystrokes + 300 pack swaps
-//   keyclack-bench --latency        real output device, master volume 0 (silent)
-//   keyclack-bench --previews DIR   typing preview WAV for every built-in profile
-//   keyclack-bench --update-test    self-updater end to end (temp files only; not in the default run)
+//   clacktile-bench                  selftest + bench + memory + latency
+//   clacktile-bench --selftest       correctness checks (no audio device)
+//   clacktile-bench --bench          render / synth / trigger cost
+//   clacktile-bench --memory         footprint stability under 2M keystrokes + 300 pack swaps
+//   clacktile-bench --latency        real output device, master volume 0 (silent)
+//   clacktile-bench --previews DIR   typing preview WAV for every built-in profile
+//   clacktile-bench --update-test    self-updater end to end (temp files only; not in the default run)
 //
 // Exit status: 0 = every check passed, 1 = a check failed, 64 = bad usage.
 // Everything runs on the main thread except where noted; the offline modes
@@ -15,8 +15,8 @@
 import CoreGraphics
 import Darwin
 import Foundation
-import KeyclackCore
-import KeyclackDSP
+import ClacktileCore
+import ClacktileDSP
 
 // MARK: - Utilities
 
@@ -333,7 +333,7 @@ func selftest() {
     section("selftest: PackLibrary on a generated native pack")
     do {
         let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("keyclack-bench-\(getpid())-\(UInt32.random(in: 0...UInt32.max))", isDirectory: true)
+            .appendingPathComponent("clacktile-bench-\(getpid())-\(UInt32.random(in: 0...UInt32.max))", isDirectory: true)
         let folder = root.appendingPathComponent("BenchPack", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: root) }
         do {
@@ -348,7 +348,7 @@ func selftest() {
             let packs = PackLibrary.scan(in: root)
             check(packs.count == 1, "scan(in:) finds 1 pack (\(packs.count))")
             if let p = packs.first {
-                check(p.id == "pack:BenchPack" && p.name == "Bench Pack" && p.format == .keyclack,
+                check(p.id == "pack:BenchPack" && p.name == "Bench Pack" && p.format == .clacktile,
                       "pack info: id \(p.id), name \(p.name), format \(p.format)")
                 let set = try PackLibrary.load(p, sampleRate: 48_000)
                 let peak = set.samples.flatMap { $0 }.map { abs($0) }.max() ?? 0
@@ -364,7 +364,7 @@ func selftest() {
                       "samples finite, peak \(f(Double(peak), 3)) <= 0.95, longest \(len) frames (60 ms source, resampled & trimmed)")
             }
             let missing = PackInfo(id: "pack:missing", name: "Missing", url: root.appendingPathComponent("nope"),
-                                   format: .keyclack)
+                                   format: .clacktile)
             do {
                 _ = try PackLibrary.load(missing, sampleRate: 48_000)
                 check(false, "missing pack throws")
@@ -380,7 +380,7 @@ func selftest() {
     do {
         let fm = FileManager.default
         let root = fm.temporaryDirectory
-            .appendingPathComponent("keyclack-bench-hard-\(getpid())-\(UInt32.random(in: 0...UInt32.max))", isDirectory: true)
+            .appendingPathComponent("clacktile-bench-hard-\(getpid())-\(UInt32.random(in: 0...UInt32.max))", isDirectory: true)
         defer { try? fm.removeItem(at: root) }
         func pack(_ name: String, config: String) throws -> (URL, PackInfo) {
             let folder = root.appendingPathComponent(name, isDirectory: true)
@@ -917,7 +917,7 @@ while !args.isEmpty {
         guard !args.isEmpty else { fputs("--previews needs a directory\n", stderr); exit(64) }
         previewDir = args.removeFirst()
     case "-h", "--help":
-        print("usage: keyclack-bench [--selftest] [--bench] [--memory] [--latency] [--update-test] [--previews DIR]")
+        print("usage: clacktile-bench [--selftest] [--bench] [--memory] [--latency] [--update-test] [--previews DIR]")
         exit(0)
     default:
         fputs("unknown option \(a)\n", stderr)
@@ -926,7 +926,7 @@ while !args.isEmpty {
 }
 if modes.isEmpty && previewDir == nil { modes = ["--selftest", "--bench", "--memory", "--latency"] }
 
-print("keyclack-bench  pid \(getpid())  footprint at start \(mb(physFootprint()))")
+print("clacktile-bench  pid \(getpid())  footprint at start \(mb(physFootprint()))")
 for mode in modes {
     switch mode {
     case "--selftest": selftest()

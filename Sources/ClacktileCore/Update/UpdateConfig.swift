@@ -8,20 +8,20 @@ public struct UpdateConfig: Sendable {
     // MARK: Constants
 
     /// The bundle identifier every update must carry.
-    public static let bundleIdentifier = "dev.keyclack.Keyclack"
+    public static let bundleIdentifier = "dev.clacktile.Clacktile"
 
     /// Public half of the Ed25519 key that signs release zips (base64 of the
     /// 32-byte raw representation). The private half lives only in the
-    /// maintainer's login keychain (service "dev.keyclack.update-signing",
+    /// maintainer's login keychain (service "dev.clacktile.update-signing",
     /// account "ed25519-private"); see docs/RELEASING.md. Changing this value
     /// means copies built with the old value refuse every future update.
     public static let publicKeyBase64 = "SJPNPGvgvLyBNTYIXuweWQ/8bPNFzFhjZqvBJgRabnQ="
 
     /// The appcast: always the newest release's `appcast.json` asset.
     public static let defaultFeedURL =
-        URL(string: "https://github.com/tirthjivani/keyclack/releases/latest/download/appcast.json")!
+        URL(string: "https://github.com/tirthjivani/clacktile/releases/latest/download/appcast.json")!
 
-    /// `defaults write dev.keyclack.Keyclack UpdateFeedURL <url>` overrides
+    /// `defaults write dev.clacktile.Clacktile UpdateFeedURL <url>` overrides
     /// the feed. An override also permits file:// and http://127.0.0.1 URLs
     /// (for testing); signatures are checked exactly the same way.
     public static let feedURLDefaultsKey = "UpdateFeedURL"
@@ -50,7 +50,7 @@ public struct UpdateConfig: Sendable {
     /// Which code signature a new bundle must satisfy (beyond being valid).
     public var signerPolicy: SignerPolicy
     /// Sent as the User-Agent.
-    public var userAgent: String { "Keyclack/\(currentVersion) (build \(currentBuild))" }
+    public var userAgent: String { "Clacktile/\(currentVersion) (build \(currentBuild))" }
 
     public enum SignerPolicy: Sendable, Equatable {
         /// Production: if the running app is signed with a real certificate,
@@ -77,11 +77,11 @@ public struct UpdateConfig: Sendable {
         self.signerPolicy = signerPolicy
     }
 
-    /// ~/Library/Caches/Keyclack/Updates
+    /// ~/Library/Caches/Clacktile/Updates
     public static var defaultCacheDirectory: URL {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Caches")
-        return caches.appendingPathComponent("Keyclack/Updates", isDirectory: true)
+        return caches.appendingPathComponent("Clacktile/Updates", isDirectory: true)
     }
 
     /// The configuration for this process. Reads the bundle's version and

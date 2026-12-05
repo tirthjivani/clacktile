@@ -8,7 +8,7 @@
 //    uncontended os_unfair_lock for a few dozen nanoseconds, does a table
 //    lookup and some float math, pushes into a wait-free ring. No allocation,
 //    no ARC traffic, no ObjC, no logging.
-//  * CoreAudio I/O thread - keyclackRender(), a C-convention function whose
+//  * CoreAudio I/O thread - clacktileRender(), a C-convention function whose
 //    refCon is a manually allocated POD context (mixer pointer + scratch
 //    buffer), never a Swift object, so the real-time thread never enters the
 //    Swift runtime. It only calls kc_mixer_render().
@@ -20,7 +20,7 @@ import AppKit          // NSWorkspace.didWakeNotification only
 import AudioToolbox
 import CoreAudio
 import Foundation
-import KeyclackDSP
+import ClacktileDSP
 import os
 
 // MARK: - Public types
@@ -89,7 +89,7 @@ private struct RenderContext {
 /// AURenderCallback. Runs on the CoreAudio I/O thread: no allocation, no
 /// locks, no Swift objects. UnsafeMutableAudioBufferListPointer is a plain
 /// struct around the raw pointer, so indexing it allocates nothing.
-private func keyclackRender(_ refCon: UnsafeMutableRawPointer,
+private func clacktileRender(_ refCon: UnsafeMutableRawPointer,
                             _ ioActionFlags: UnsafeMutablePointer<AudioUnitRenderActionFlags>,
                             _ inTimeStamp: UnsafePointer<AudioTimeStamp>,
                             _ inBusNumber: UInt32,
@@ -148,7 +148,7 @@ private func keyclackRender(_ refCon: UnsafeMutableRawPointer,
     return noErr
 }
 
-private let log = Logger(subsystem: "Keyclack", category: "AudioEngine")
+private let log = Logger(subsystem: "Clacktile", category: "AudioEngine")
 
 // MARK: - Engine
 
@@ -553,7 +553,7 @@ public final class AudioEngine: @unchecked Sendable {
             try check(AudioUnitSetProperty(u, kAudioUnitProperty_MaximumFramesPerSlice,
                                            kAudioUnitScope_Global, 0, &maxFrames, u32),
                       "set maximum frames per slice")
-            var callback = AURenderCallbackStruct(inputProc: keyclackRender,
+            var callback = AURenderCallbackStruct(inputProc: clacktileRender,
                                                   inputProcRefCon: UnsafeMutableRawPointer(renderContext))
             try check(AudioUnitSetProperty(u, kAudioUnitProperty_SetRenderCallback,
                                            kAudioUnitScope_Input, 0, &callback,

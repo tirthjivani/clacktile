@@ -10,7 +10,7 @@
 //
 // Ogg Vorbis/Opus (the most common Mechvibes formats) go through ffmpeg when it
 // is installed: the file is converted once to a cached WAV in
-// ~/Library/Caches/Keyclack and that is decoded. Two reasons:
+// ~/Library/Caches/Clacktile and that is decoded. Two reasons:
 //  * AVFoundation on older releases in the supported range (macOS 13+) may
 //    not open Ogg at all.
 //  * Where AVFoundation does decode Vorbis (measured on macOS 27 with a test
@@ -335,7 +335,7 @@ enum FFmpeg {
     static var cacheDirectory: URL {
         let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Caches")
-        return base.appendingPathComponent("Keyclack", isDirectory: true)
+        return base.appendingPathComponent("Clacktile", isDirectory: true)
     }
 
     /// Cache file name: `<hash(path)>-<hash(path, mtime, size)>.wav`. The

@@ -5,17 +5,17 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleExecutable</key>
-	<string>Keyclack</string>
+	<string>Clacktile</string>
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
-	<string>dev.keyclack.Keyclack</string>
+	<string>dev.clacktile.Clacktile</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>Keyclack</string>
+	<string>Clacktile</string>
 	<key>CFBundleDisplayName</key>
-	<string>Keyclack</string>
+	<string>Clacktile</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -31,6 +31,6 @@
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>
-	<string>Copyright © 2026 Keyclack. All rights reserved.</string>
+	<string>Copyright © 2026 Clacktile. All rights reserved.</string>
 </dict>
 </plist>

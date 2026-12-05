@@ -1,4 +1,4 @@
-// KeyclackDSP mixer: the real-time half of Keyclack.
+// ClacktileDSP mixer: the real-time half of Clacktile.
 //
 // Threads and who touches what
 // ----------------------------
@@ -26,7 +26,7 @@
 //     denormals; the output stage additionally flushes denormals, NaN and Inf
 //     by bit pattern, which -ffast-math cannot optimise away.
 
-#include "KeyclackDSP.h"
+#include "ClacktileDSP.h"
 
 #include <math.h>
 #include <stdatomic.h>

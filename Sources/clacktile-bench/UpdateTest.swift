@@ -1,24 +1,24 @@
-// keyclack-bench --update-test: the self-updater end to end, headless.
+// clacktile-bench --update-test: the self-updater end to end, headless.
 //
 // Builds throwaway app bundles (a copy of /usr/bin/true as the executable,
-// ad-hoc signed as dev.keyclack.Keyclack), zips and signs them with a key
+// ad-hoc signed as dev.clacktile.Clacktile), zips and signs them with a key
 // pair generated in-process (never the real release key), serves them over
 // file:// and over `python3 -m http.server` on 127.0.0.1, and runs the real
 // Updater / BundleInstaller code against them - including the detached
 // helper swapping a fake installed app while a `sleep` process stands in for
-// the running Keyclack. Nothing outside a temp folder is touched, nothing is
+// the running Clacktile. Nothing outside a temp folder is touched, nothing is
 // launched through LaunchServices, and no audio is played.
 
 import CryptoKit
 import Darwin
 import Foundation
-import KeyclackCore
+import ClacktileCore
 
 func updateTest() {
     section("update-test: feed, verification, staging and the install helper")
     let fm = FileManager.default
     let root = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
-        .appendingPathComponent("keyclack-update-test-\(getpid())", isDirectory: true)
+        .appendingPathComponent("clacktile-update-test-\(getpid())", isDirectory: true)
     try? fm.removeItem(at: root)
     defer { try? fm.removeItem(at: root) }
     do {
@@ -43,7 +43,7 @@ func updateTest() {
           "AppVersion parses dotted digits and compares numerically")
 
     func feed(version: String = "1.0.1", build: Int = 11, min: String? = "13.0",
-              url: String = "https://example.invalid/Keyclack.zip", length: Int = 1, sha: String = String(repeating: "0", count: 64),
+              url: String = "https://example.invalid/Clacktile.zip", length: Int = 1, sha: String = String(repeating: "0", count: 64),
               sig: String = Data(count: 64).base64EncodedString()) -> UpdateFeed {
         UpdateFeed(version: version, build: build, minimumSystemVersion: min, url: url, length: length,
                    sha256: sha, ed25519: sig, notes: "Test notes", publishedAt: "2026-12-06T00:00:00Z")
@@ -53,7 +53,7 @@ func updateTest() {
     check(roundTrip == sample, "feed encodes and parses back identically")
     let parsed = try? UpdateFeed.parse(Data("""
         {"version":"1.0.1","build":12,"minimumSystemVersion":"13.0",
-         "url":"https://github.com/tirthjivani/keyclack/releases/download/v1.0.1/Keyclack-1.0.1.zip",
+         "url":"https://github.com/tirthjivani/clacktile/releases/download/v1.0.1/Clacktile-1.0.1.zip",
          "length":123456,"sha256":"\(String(repeating: "ab", count: 32))",
          "ed25519":"\(Data(count: 64).base64EncodedString())","notes":"n","publishedAt":"p"}
         """.utf8))
@@ -90,12 +90,12 @@ func updateTest() {
           && !loose.permits(u("http://example.com/x")) && !loose.permits(u("ftp://127.0.0.1/x")),
           "with the override file:// and http://127.0.0.1 are allowed, other http is not")
     check(UpdateConfig.defaultFeedURL.absoluteString
-          == "https://github.com/tirthjivani/keyclack/releases/latest/download/appcast.json"
+          == "https://github.com/tirthjivani/clacktile/releases/latest/download/appcast.json"
           && Data(base64Encoded: UpdateConfig.publicKeyBase64)?.count == 32
           && (try? Curve25519.Signing.PublicKey(rawRepresentation: Data(base64Encoded: UpdateConfig.publicKeyBase64) ?? Data())) != nil,
           "compiled-in feed URL and Ed25519 public key are well formed")
 
-    let defaultsSuite = "keyclack-update-test-\(getpid())"
+    let defaultsSuite = "clacktile-update-test-\(getpid())"
     if let d = UserDefaults(suiteName: defaultsSuite) {
         d.set("file:///tmp/appcast.json", forKey: UpdateConfig.feedURLDefaultsKey)
         let c = UpdateConfig.forRunningApp(defaults: d)
@@ -107,13 +107,13 @@ func updateTest() {
     }
 
     let installProblems = [
-        BundleInstaller.installProblem(target: URL(fileURLWithPath: "/private/var/folders/xy/AppTranslocation/1234/d/Keyclack.app")),
-        BundleInstaller.installProblem(target: URL(fileURLWithPath: "/usr/local/bin/Keyclack")),
+        BundleInstaller.installProblem(target: URL(fileURLWithPath: "/private/var/folders/xy/AppTranslocation/1234/d/Clacktile.app")),
+        BundleInstaller.installProblem(target: URL(fileURLWithPath: "/usr/local/bin/Clacktile")),
     ]
     let locked = root.appendingPathComponent("locked", isDirectory: true)
-    try? fm.createDirectory(at: locked.appendingPathComponent("Keyclack.app"), withIntermediateDirectories: true)
+    try? fm.createDirectory(at: locked.appendingPathComponent("Clacktile.app"), withIntermediateDirectories: true)
     try? fm.setAttributes([.posixPermissions: 0o555], ofItemAtPath: locked.path)
-    let lockedProblem = BundleInstaller.installProblem(target: locked.appendingPathComponent("Keyclack.app"))
+    let lockedProblem = BundleInstaller.installProblem(target: locked.appendingPathComponent("Clacktile.app"))
     try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: locked.path)
     check(installProblems.allSatisfy { $0 != nil } && lockedProblem != nil,
           "translocated, bare-binary and read-only locations are refused before downloading")
@@ -127,9 +127,9 @@ func updateTest() {
         let macos = app.appendingPathComponent("Contents/MacOS", isDirectory: true)
         do {
             try fm.createDirectory(at: macos, withIntermediateDirectories: true)
-            try fm.copyItem(atPath: "/usr/bin/true", toPath: macos.appendingPathComponent("Keyclack").path)
+            try fm.copyItem(atPath: "/usr/bin/true", toPath: macos.appendingPathComponent("Clacktile").path)
             let info: [String: Any] = [
-                "CFBundleIdentifier": id, "CFBundleExecutable": "Keyclack", "CFBundleName": "Keyclack",
+                "CFBundleIdentifier": id, "CFBundleExecutable": "Clacktile", "CFBundleName": "Clacktile",
                 "CFBundlePackageType": "APPL", "CFBundleShortVersionString": version,
                 "CFBundleVersion": String(build), "LSMinimumSystemVersion": "13.0",
             ].merging(extra) { a, _ in a }
@@ -144,7 +144,7 @@ func updateTest() {
         return app
     }
     func build_(_ name: String) -> URL {
-        build.appendingPathComponent(name, isDirectory: true).appendingPathComponent("Keyclack.app", isDirectory: true)
+        build.appendingPathComponent(name, isDirectory: true).appendingPathComponent("Clacktile.app", isDirectory: true)
     }
     /// Zips `app` like release.sh does and returns (zip, feed) signed with `signer`.
     func publish(_ app: URL, as zipName: String, version: String, build: Int,
@@ -164,7 +164,7 @@ func updateTest() {
     }
 
     guard let good = makeBundle("good", version: "1.0.1", build: 11),
-          let wrongID = makeBundle("wrong-id", id: "com.example.NotKeyclack", version: "1.0.1", build: 11),
+          let wrongID = makeBundle("wrong-id", id: "com.example.NotClacktile", version: "1.0.1", build: 11),
           let wrongBuild = makeBundle("wrong-build", version: "1.0.1", build: 12),
           let tampered = makeBundle("tampered", version: "1.0.1", build: 11),
           let other = makeBundle("other-signer", version: "1.0.1", build: 11, extra: ["KCSigner": "other"]),
@@ -182,7 +182,7 @@ func updateTest() {
         }
     }
 
-    guard let (_, goodFeed) = publish(good, as: "Keyclack-1.0.1.zip", version: "1.0.1", build: 11, signer: key),
+    guard let (_, goodFeed) = publish(good, as: "Clacktile-1.0.1.zip", version: "1.0.1", build: 11, signer: key),
           let (_, badSigFeed) = publish(good, as: "badsig.zip", version: "1.0.1", build: 11, signer: otherKey),
           let (_, wrongIDFeed) = publish(wrongID, as: "wrongid.zip", version: "1.0.1", build: 11, signer: key),
           let (_, wrongBuildFeed) = publish(wrongBuild, as: "wrongbuild.zip", version: "1.0.1", build: 11, signer: key),
@@ -234,7 +234,7 @@ func updateTest() {
     forgedSig.ed25519 = badSigFeed.ed25519
     expectFailure(forgedSig, "valid zip + someone else's signature rejected") { $0 == .badSignature }
     expectFailure(wrongIDFeed, "signed zip with a different bundle id rejected") {
-        $0 == .wrongBundleIdentifier("com.example.NotKeyclack")
+        $0 == .wrongBundleIdentifier("com.example.NotClacktile")
     }
     expectFailure(wrongBuildFeed, "bundle build differing from the feed rejected") {
         if case .versionMismatch = $0 { return true }; return false
@@ -248,7 +248,7 @@ func updateTest() {
         $0 == .notNewer
     }
     var httpURLFeed = goodFeed
-    httpURLFeed.url = "http://example.com/Keyclack-1.0.1.zip"
+    httpURLFeed.url = "http://example.com/Clacktile-1.0.1.zip"
     expectFailure(httpURLFeed, "plain-http archive URL refused") { if case .insecureURL = $0 { return true }; return false }
     let leftovers = (try? fm.contentsOfDirectory(atPath: cache.path)) ?? []
     check(leftovers.isEmpty, "failed attempts leave nothing in the cache (\(leftovers))")
@@ -260,7 +260,7 @@ func updateTest() {
             .prepare(goodFeed) { phases.append($0) }
         let info = try BundleInstaller.readInfo(staged!.bundleURL)
         check(info["CFBundleVersion"] as? String == "11" && phases.count == 3
-              && !fm.fileExists(atPath: staged!.workDirectory.appendingPathComponent("Keyclack-1.0.1.zip").path),
+              && !fm.fileExists(atPath: staged!.workDirectory.appendingPathComponent("Clacktile-1.0.1.zip").path),
               "good update downloaded, verified, unpacked and signer-matched (zip removed after staging)")
     } catch {
         check(false, "good update staged: \(error.localizedDescription)")
@@ -272,7 +272,7 @@ func updateTest() {
         defer { server.stop() }
         let base = "http://127.0.0.1:\(server.port)/"
         var httpFeed = goodFeed
-        httpFeed.url = base + "Keyclack-1.0.1.zip"
+        httpFeed.url = base + "Clacktile-1.0.1.zip"
         try? httpFeed.encoded().write(to: serve.appendingPathComponent("appcast-http.json"))
         let httpConfig = config(feedURL: URL(string: base + "appcast-http.json")!,
                                 cacheDir: root.appendingPathComponent("cache-http", isDirectory: true))
@@ -309,9 +309,9 @@ func updateTest() {
     check(syntax.status == 0, "helper script passes sh -n")
 
     let installDir = build_("installed").deletingLastPathComponent()
-    let target = installDir.appendingPathComponent("Keyclack.app")
+    let target = installDir.appendingPathComponent("Clacktile.app")
     check(target.path == installed.path, "fake installed app at \(target.path)")
-    _ = shell("/usr/bin/xattr", ["-w", "com.apple.quarantine", "0081;00000000;keyclack-test;", staged.bundleURL.path])
+    _ = shell("/usr/bin/xattr", ["-w", "com.apple.quarantine", "0081;00000000;clacktile-test;", staged.bundleURL.path])
     let marker = root.appendingPathComponent("relaunched.txt")
     let relauncher = root.appendingPathComponent("relaunch.sh")
     try? "#!/bin/sh\nprintf '%s\\n' \"$1\" >> \"$(dirname \"$0\")/relaunched.txt\"\n"
@@ -391,7 +391,7 @@ func releaseArtifactTest(scratch: URL) {
         print("  skip  release artifacts (no build/appcast.json; run scripts/release.sh <v> --dry-run first)")
         return
     }
-    let zip = buildDir.appendingPathComponent("Keyclack-\(feed.version).zip")
+    let zip = buildDir.appendingPathComponent("Clacktile-\(feed.version).zip")
     let realKey = Data(base64Encoded: UpdateConfig.publicKeyBase64) ?? Data()
     do {
         try Updater.verifyArchive(at: zip, feed: feed, publicKey: realKey)
@@ -403,7 +403,7 @@ func releaseArtifactTest(scratch: URL) {
         try fm.createDirectory(at: work, withIntermediateDirectories: true)
         let staged = try BundleInstaller.stage(archive: zip, feed: feed, config: config, workDirectory: work)
         check(staged.build == feed.build,
-              "build/Keyclack-\(feed.version).zip (build \(feed.build)) verifies with the compiled-in release key and stages")
+              "build/Clacktile-\(feed.version).zip (build \(feed.build)) verifies with the compiled-in release key and stages")
     } catch {
         check(false, "release artifacts in build/: \(error.localizedDescription)")
     }
@@ -413,7 +413,7 @@ func releaseArtifactTest(scratch: URL) {
 /// Uses a throwaway defaults suite, never the app's own domain.
 func settingsTest() {
     section("update-test: settings (tuned defaults, hidden overrides, migration)")
-    let suite = "keyclack-settings-test-\(getpid())"
+    let suite = "clacktile-settings-test-\(getpid())"
     guard let d = UserDefaults(suiteName: suite) else { check(false, "defaults suite"); return }
     defer { d.removePersistentDomain(forName: suite) }
 

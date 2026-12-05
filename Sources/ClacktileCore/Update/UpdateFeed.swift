@@ -1,7 +1,7 @@
 // The appcast: one small JSON object describing the newest release.
 //
 //   {"version":"1.0.1","build":12,"minimumSystemVersion":"13.0",
-//    "url":"https://github.com/tirthjivani/keyclack/releases/download/v1.0.1/Keyclack-1.0.1.zip",
+//    "url":"https://github.com/tirthjivani/clacktile/releases/download/v1.0.1/Clacktile-1.0.1.zip",
 //    "length":123456,"sha256":"<hex>","ed25519":"<base64 signature of the zip bytes>",
 //    "notes":"…","publishedAt":"2026-12-06T12:00:00Z"}
 //

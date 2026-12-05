@@ -1,8 +1,8 @@
 // User sound packs: discovery and loading.
 //
-// Packs live in ~/Library/Application Support/Keyclack/Packs/<folder>/ and
+// Packs live in ~/Library/Application Support/Clacktile/Packs/<folder>/ and
 // come in two formats (see docs/SOUND_PACKS.md):
-//  * Keyclack native: audio files named by slot (down-space.wav, up-1.wav, ...)
+//  * Clacktile native: audio files named by slot (down-space.wav, up-1.wav, ...)
 //    plus an optional pack.json.
 //  * Mechvibes: a config.json in the Mechvibes V1/V2 format (MechvibesPack.swift).
 //
@@ -12,7 +12,7 @@
 import Foundation
 
 public struct PackInfo: Sendable, Identifiable, Equatable {
-    public enum Format: Sendable { case keyclack, mechvibes }
+    public enum Format: Sendable { case clacktile, mechvibes }
     public let id: String      // "pack:<folder name>"
     public let name: String
     public let url: URL        // the pack folder (the folder holding the pack's files)
@@ -49,7 +49,7 @@ public enum PackError: Error, LocalizedError {
         case .invalidConfig(let detail):
             return "The pack's config.json is not a usable Mechvibes config: \(detail)"
         case .unsupportedVersion(let version):
-            return "This pack uses Mechvibes config version \(version), which Keyclack does not understand yet."
+            return "This pack uses Mechvibes config version \(version), which Clacktile does not understand yet."
         case .missingFile(let name):
             return "The sound file \"\(name)\" is missing from the pack folder."
         case .needsFFmpeg(let name):
@@ -75,12 +75,12 @@ public enum PackError: Error, LocalizedError {
 }
 
 public enum PackLibrary {
-    /// ~/Library/Application Support/Keyclack/Packs, created on access.
+    /// ~/Library/Application Support/Clacktile/Packs, created on access.
     public static var directory: URL {
         let fm = FileManager.default
         let base = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
-        let dir = base.appendingPathComponent("Keyclack", isDirectory: true)
+        let dir = base.appendingPathComponent("Clacktile", isDirectory: true)
             .appendingPathComponent("Packs", isDirectory: true)
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
@@ -134,8 +134,8 @@ public enum PackLibrary {
         switch pack.format {
         case .mechvibes:
             return try MechvibesPack.load(folder: pack.url, id: pack.id, name: pack.name, sampleRate: sampleRate)
-        case .keyclack:
-            return try KeyclackNativePack.load(folder: pack.url, id: pack.id, name: pack.name, sampleRate: sampleRate)
+        case .clacktile:
+            return try ClacktileNativePack.load(folder: pack.url, id: pack.id, name: pack.name, sampleRate: sampleRate)
         }
     }
 
@@ -162,14 +162,14 @@ public enum PackLibrary {
             return .mechvibes
         }
         guard let files = try? fm.contentsOfDirectory(atPath: folder.path) else { return nil }
-        for file in files where KeyclackNativePack.slot(forFileName: file) != nil {
-            return .keyclack
+        for file in files where ClacktileNativePack.slot(forFileName: file) != nil {
+            return .clacktile
         }
         return nil
     }
 
     private static func displayName(url: URL, format: PackInfo.Format) -> String? {
-        let file = format == .mechvibes ? MechvibesPack.configFileName : KeyclackNativePack.manifestFileName
+        let file = format == .mechvibes ? MechvibesPack.configFileName : ClacktileNativePack.manifestFileName
         // A broken config still lists the pack (under its folder name) so the
         // user gets a clear error when selecting it instead of a silent omission.
         guard let object = try? PackJSON.readObject(url.appendingPathComponent(file)),
@@ -225,9 +225,9 @@ enum PackJSON {
     }
 }
 
-// MARK: - Keyclack native format
+// MARK: - Clacktile native format
 
-enum KeyclackNativePack {
+enum ClacktileNativePack {
     static let manifestFileName = "pack.json"
 
     /// Words accepted after the down/up prefix, per key class.

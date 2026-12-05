@@ -26,7 +26,7 @@ enum StatusIcon {
 
     private static func keyboardSymbol() -> NSImage {
         let config = NSImage.SymbolConfiguration(pointSize: 14, weight: .regular)
-        let image = NSImage(systemSymbolName: "keyboard", accessibilityDescription: "Keyclack")?
+        let image = NSImage(systemSymbolName: "keyboard", accessibilityDescription: "Clacktile")?
             .withSymbolConfiguration(config)
             ?? NSImage(size: NSSize(width: 20, height: 14))
         image.isTemplate = true
@@ -55,7 +55,7 @@ enum StatusIcon {
             return true
         }
         image.isTemplate = true
-        image.accessibilityDescription = "Keyclack needs attention"
+        image.accessibilityDescription = "Clacktile needs attention"
         return image
     }
 
@@ -76,7 +76,7 @@ enum StatusIcon {
             return true
         }
         image.isTemplate = true
-        image.accessibilityDescription = "Keyclack (update available)"
+        image.accessibilityDescription = "Clacktile (update available)"
         return image
     }
 
@@ -107,7 +107,7 @@ enum StatusIcon {
             return true
         }
         image.isTemplate = true
-        image.accessibilityDescription = "Keyclack (off)"
+        image.accessibilityDescription = "Clacktile (off)"
         return image
     }
 }

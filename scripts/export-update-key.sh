@@ -1,22 +1,22 @@
 #!/usr/bin/env bash
-# How to back up (and restore) the Ed25519 key that signs Keyclack updates.
+# How to back up (and restore) the Ed25519 key that signs Clacktile updates.
 #
 # Usage: scripts/export-update-key.sh            print the instructions
 #        scripts/export-update-key.sh --check    also confirm the key is in
 #                                                the keychain and matches the app
 #
 # This script never prints the private key itself. Why the backup matters:
-# every installed copy of Keyclack trusts exactly one public key, compiled into
-# Sources/KeyclackCore/Update/UpdateConfig.swift. If the private key is lost,
+# every installed copy of Clacktile trusts exactly one public key, compiled into
+# Sources/ClacktileCore/Update/UpdateConfig.swift. If the private key is lost,
 # installed copies can never verify another update - their users would have to
 # download a new build by hand.
 
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-SERVICE="dev.keyclack.update-signing"
+SERVICE="dev.clacktile.update-signing"
 ACCOUNT="ed25519-private"
-APP_PUB="$(sed -n 's/.*publicKeyBase64 = "\([^"]*\)".*/\1/p' "$ROOT/Sources/KeyclackCore/Update/UpdateConfig.swift")"
+APP_PUB="$(sed -n 's/.*publicKeyBase64 = "\([^"]*\)".*/\1/p' "$ROOT/Sources/ClacktileCore/Update/UpdateConfig.swift")"
 
 if [[ "${1:-}" == "--check" ]]; then
     if ! security find-generic-password -s "$SERVICE" -a "$ACCOUNT" >/dev/null 2>&1; then
@@ -36,7 +36,7 @@ if [[ "${1:-}" == "--check" ]]; then
 fi
 
 cat <<EOF
-Keyclack update-signing key
+Clacktile update-signing key
 ===========================
 Location : login keychain, generic password
            service "$SERVICE", account "$ACCOUNT"
@@ -50,16 +50,16 @@ Back it up (do this once, now):
 
        security find-generic-password -s $SERVICE -a $ACCOUNT -w | pbcopy
 
-     Paste it into a new secure note named "Keyclack update signing key",
+     Paste it into a new secure note named "Clacktile update signing key",
      then clear the clipboard:  pbcopy < /dev/null
 
   2. Or keep a second copy in another keychain you back up, e.g. iCloud
-     Keychain: open Keychain Access, find "Keyclack update signing key
+     Keychain: open Keychain Access, find "Clacktile update signing key
      (Ed25519)" in the login keychain, and drag it to the iCloud keychain.
 
 Restore on a new Mac (paste the value when asked; it is not echoed):
 
-  read -rs KEY && printf 'add-generic-password -U -s $SERVICE -a $ACCOUNT -l "Keyclack update signing key (Ed25519)" -w %s\\n' "\$KEY" | security -i; unset KEY
+  read -rs KEY && printf 'add-generic-password -U -s $SERVICE -a $ACCOUNT -l "Clacktile update signing key (Ed25519)" -w %s\\n' "\$KEY" | security -i; unset KEY
   scripts/export-update-key.sh --check
 
 Never commit the key, paste it into an issue/chat, or store it in the repo.

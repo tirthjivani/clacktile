@@ -13,23 +13,23 @@
 #      the keychain and matching the app, gh logged in as tirthjivani*;
 #   2. write VERSION, commit "Release vX", tag vX*;
 #   3. scripts/build-app.sh (dry run: same version/build injected via env);
-#   4. ditto -c -k --sequesterRsrc --keepParent -> build/Keyclack-X.zip;
+#   4. ditto -c -k --sequesterRsrc --keepParent -> build/Clacktile-X.zip;
 #   5. sign the zip with the keychain Ed25519 key (scripts/sign-update.swift),
 #      write build/appcast.json;
 #   6. push the branch and tag*, `gh release create` with zip + appcast*.
 #
-# Environment: KEYCLACK_RELEASE_REMOTE (default "origin"),
-# KEYCLACK_SIGN_IDENTITY (see build-app.sh).
+# Environment: CLACKTILE_RELEASE_REMOTE (default "origin"),
+# CLACKTILE_SIGN_IDENTITY (see build-app.sh).
 
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-REPO="tirthjivani/keyclack"
+REPO="tirthjivani/clacktile"
 GH_USER="tirthjivani"
-REMOTE="${KEYCLACK_RELEASE_REMOTE:-origin}"
-SERVICE="dev.keyclack.update-signing"
+REMOTE="${CLACKTILE_RELEASE_REMOTE:-origin}"
+SERVICE="dev.clacktile.update-signing"
 ACCOUNT="ed25519-private"
 MIN_SYSTEM="13.0"
 
@@ -53,7 +53,7 @@ done
 [[ -n "$VERSION" ]] || die "usage: scripts/release.sh <version> [--notes \"…\"] [--dry-run]"
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "version must look like 1.2.3 (got '$VERSION')"
 TAG="v$VERSION"
-[[ -n "$NOTES" ]] || NOTES="Keyclack $VERSION"
+[[ -n "$NOTES" ]] || NOTES="Clacktile $VERSION"
 
 # 0 if $1 > $2 (dotted numeric versions).
 version_gt() {
@@ -69,7 +69,7 @@ version_gt() {
 }
 
 # --- 1. Preflight -----------------------------------------------------------------
-log "Preflight ($([[ $DRY_RUN == 1 ]] && echo "DRY RUN" || echo "REAL RELEASE") of Keyclack $VERSION)"
+log "Preflight ($([[ $DRY_RUN == 1 ]] && echo "DRY RUN" || echo "REAL RELEASE") of Clacktile $VERSION)"
 git rev-parse --is-inside-work-tree >/dev/null 2>&1 || die "not a git repository"
 
 if [[ -n "$(git status --porcelain)" ]]; then
@@ -93,7 +93,7 @@ else
     version_gt "$VERSION" "$CURRENT" || die "$VERSION is not newer than VERSION ($CURRENT)"
 fi
 
-APP_PUB="$(sed -n 's/.*publicKeyBase64 = "\([^"]*\)".*/\1/p' Sources/KeyclackCore/Update/UpdateConfig.swift)"
+APP_PUB="$(sed -n 's/.*publicKeyBase64 = "\([^"]*\)".*/\1/p' Sources/ClacktileCore/Update/UpdateConfig.swift)"
 [[ -n "$APP_PUB" ]] || die "could not read publicKeyBase64 from UpdateConfig.swift"
 security find-generic-password -s "$SERVICE" -a "$ACCOUNT" >/dev/null 2>&1 \
     || die "the update-signing key is not in your login keychain ($SERVICE / $ACCOUNT); see docs/RELEASING.md"
@@ -112,8 +112,8 @@ COMMITS="$(git rev-list --count HEAD)"
 # --- 2. Version bump, commit, tag -------------------------------------------------
 if [[ "$DRY_RUN" == 1 ]]; then
     # The version and build number the real release would produce.
-    export KEYCLACK_VERSION="$VERSION"
-    export KEYCLACK_BUILD_NUMBER="$((COMMITS + BUMP))"
+    export CLACKTILE_VERSION="$VERSION"
+    export CLACKTILE_BUILD_NUMBER="$((COMMITS + BUMP))"
     log "Would write VERSION=$VERSION, commit \"Release $TAG\" and tag $TAG (skipped: dry run)"
 else
     if [[ "$BUMP" == 1 ]]; then
@@ -121,18 +121,18 @@ else
         git add VERSION
         git commit -q -m "Release $TAG"
     fi
-    git tag -a "$TAG" -m "Keyclack $VERSION"
+    git tag -a "$TAG" -m "Clacktile $VERSION"
     log "Tagged $TAG$([[ $BUMP == 1 ]] && echo " on a new \"Release $TAG\" commit")"
 fi
 
 # --- 3. Build -----------------------------------------------------------------------
 log "Building"
 bash scripts/build-app.sh
-APP="build/Keyclack.app"
+APP="build/Clacktile.app"
 BUILT_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")"
 BUILT_BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Contents/Info.plist")"
 [[ "$BUILT_VERSION" == "$VERSION" ]] || die "built app says version $BUILT_VERSION, expected $VERSION"
-EXPECTED_BUILD="${KEYCLACK_BUILD_NUMBER:-$(git rev-list --count HEAD)}"
+EXPECTED_BUILD="${CLACKTILE_BUILD_NUMBER:-$(git rev-list --count HEAD)}"
 [[ "$BUILT_BUILD" == "$EXPECTED_BUILD" ]] || die "built app says build $BUILT_BUILD, expected $EXPECTED_BUILD"
 codesign --verify --deep --strict "$APP" || die "the built app does not verify"
 if codesign -dvv "$APP" 2>&1 | grep -q '^Signature=adhoc'; then
@@ -140,13 +140,13 @@ if codesign -dvv "$APP" 2>&1 | grep -q '^Signature=adhoc'; then
 fi
 
 # --- 4. Zip -------------------------------------------------------------------------
-ZIP="build/Keyclack-$VERSION.zip"
+ZIP="build/Clacktile-$VERSION.zip"
 rm -f "$ZIP"
 ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
 log "Zipped $ZIP ($(stat -f%z "$ZIP") bytes)"
 
 # --- 5. Sign + appcast --------------------------------------------------------------
-URL="https://github.com/$REPO/releases/download/$TAG/Keyclack-$VERSION.zip"
+URL="https://github.com/$REPO/releases/download/$TAG/Clacktile-$VERSION.zip"
 APPCAST="build/appcast.json"
 # The private key goes from the keychain to the signer through a pipe only.
 security find-generic-password -s "$SERVICE" -a "$ACCOUNT" -w \
@@ -164,7 +164,7 @@ if [[ "$DRY_RUN" == 1 ]]; then
     log "Dry run complete. A real run would now execute:"
     echo "    git push $REMOTE $BRANCH $TAG"
     echo "    GH_TOKEN=\$(gh auth token -u $GH_USER) gh release create $TAG $ZIP $APPCAST \\"
-    echo "        --repo $REPO --title \"Keyclack $VERSION\" --notes \"$NOTES\""
+    echo "        --repo $REPO --title \"Clacktile $VERSION\" --notes \"$NOTES\""
     exit 0
 fi
 
@@ -172,5 +172,5 @@ log "Pushing $BRANCH and $TAG to $REMOTE"
 git push "$REMOTE" "$BRANCH" "$TAG"
 log "Creating the GitHub release"
 GH_TOKEN="$GH_TOKEN_VALUE" gh release create "$TAG" "$ZIP" "$APPCAST" \
-    --repo "$REPO" --title "Keyclack $VERSION" --notes "$NOTES"
-log "Released Keyclack $VERSION. Installed copies will see it within a day (or via Check for Updates…)."
+    --repo "$REPO" --title "Clacktile $VERSION" --notes "$NOTES"
+log "Released Clacktile $VERSION. Installed copies will see it within a day (or via Check for Updates…)."

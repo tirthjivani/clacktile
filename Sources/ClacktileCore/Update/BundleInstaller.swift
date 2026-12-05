@@ -182,21 +182,21 @@ public enum BundleInstaller {
     public static func installProblem(target: URL) -> String? {
         let path = target.path
         guard target.pathExtension == "app" else {
-            return "Updates can only be installed into Keyclack.app (this copy is running as a bare binary)."
+            return "Updates can only be installed into Clacktile.app (this copy is running as a bare binary)."
         }
         if path.contains("/AppTranslocation/") {
-            return "macOS is running Keyclack from a temporary, read-only location. Move Keyclack.app to your Applications folder, open it from there, then update."
+            return "macOS is running Clacktile from a temporary, read-only location. Move Clacktile.app to your Applications folder, open it from there, then update."
         }
         if path.hasPrefix("/Volumes/") {
             var fs = statfs()
             if statfs(path, &fs) == 0, fs.f_flags & UInt32(MNT_RDONLY) != 0 {
-                return "Keyclack is running from a disk image. Copy it to your Applications folder first."
+                return "Clacktile is running from a disk image. Copy it to your Applications folder first."
             }
         }
         let parent = target.deletingLastPathComponent().path
         let fm = FileManager.default
         guard fm.isWritableFile(atPath: parent), fm.isWritableFile(atPath: path) else {
-            return "Keyclack can’t replace itself in \((parent as NSString).abbreviatingWithTildeInPath) (no write permission). Move Keyclack.app to ~/Applications, or download the update manually."
+            return "Clacktile can’t replace itself in \((parent as NSString).abbreviatingWithTildeInPath) (no write permission). Move Clacktile.app to ~/Applications, or download the update manually."
         }
         return nil
     }
@@ -265,7 +265,7 @@ public enum BundleInstaller {
     /// The helper. A constant: nothing is ever interpolated into it.
     public static let helperScript = #"""
     #!/bin/sh
-    # Keyclack update helper (written by the app, run once, then deleted).
+    # Clacktile update helper (written by the app, run once, then deleted).
     # $1 pid to wait for     $2 installed bundle   $3 new bundle (same folder)
     # $4 backup path         $5 folder to delete   $6 relaunch command
     # $7 log file

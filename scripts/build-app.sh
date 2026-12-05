@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds build/Keyclack.app from the Swift package.
+# Builds build/Clacktile.app from the Swift package.
 #
 # Usage: scripts/build-app.sh [--universal] [--install] [--run]
 #   --universal  build arm64 + x86_64 and lipo them (default: this Mac's arch)
@@ -9,11 +9,11 @@
 #
 # Version: CFBundleShortVersionString comes from the VERSION file, and
 # CFBundleVersion (the build number the updater compares) is
-# `git rev-list --count HEAD`. KEYCLACK_VERSION / KEYCLACK_BUILD_NUMBER
+# `git rev-list --count HEAD`. CLACKTILE_VERSION / CLACKTILE_BUILD_NUMBER
 # override both (scripts/release.sh --dry-run uses that).
 #
 # Signing identity, first match wins:
-#   1. $KEYCLACK_SIGN_IDENTITY (a name or SHA-1 from
+#   1. $CLACKTILE_SIGN_IDENTITY (a name or SHA-1 from
 #      `security find-identity -v -p codesigning`; "-" forces ad-hoc);
 #   2. the first "Developer ID Application:" identity (paid program);
 #   3. the first "Apple Development:" identity (free, from Xcode > Settings >
@@ -47,11 +47,11 @@ for arg in "$@"; do
     esac
 done
 
-BUNDLE_ID="dev.keyclack.Keyclack"
-PRODUCT="Keyclack"
+BUNDLE_ID="dev.clacktile.Clacktile"
+PRODUCT="Clacktile"
 BUILD_DIR="$ROOT/build"
 APP="$BUILD_DIR/$PRODUCT.app"
-# Identities that must never sign Keyclack (they belong to someone else's
+# Identities that must never sign Clacktile (they belong to someone else's
 # organisation, even if they are in this keychain).
 FORBIDDEN_IDENTITY_PATTERN="Outbox Office"
 
@@ -60,10 +60,10 @@ warn() { printf '\033[1;33mwarning:\033[0m %s\n' "$*" >&2; }
 die() { printf '\033[1;31merror:\033[0m %s\n' "$*" >&2; exit 1; }
 
 # --- 0. Version -----------------------------------------------------------------
-VERSION="${KEYCLACK_VERSION:-$(tr -d '[:space:]' < "$ROOT/VERSION" 2>/dev/null || true)}"
+VERSION="${CLACKTILE_VERSION:-$(tr -d '[:space:]' < "$ROOT/VERSION" 2>/dev/null || true)}"
 [[ "$VERSION" =~ ^[0-9]+(\.[0-9]+){1,3}$ ]] || die "VERSION must look like 1.2.3 (got '$VERSION')"
-if [[ -n "${KEYCLACK_BUILD_NUMBER:-}" ]]; then
-    BUILD_NUMBER="$KEYCLACK_BUILD_NUMBER"
+if [[ -n "${CLACKTILE_BUILD_NUMBER:-}" ]]; then
+    BUILD_NUMBER="$CLACKTILE_BUILD_NUMBER"
 elif BUILD_NUMBER="$(git -C "$ROOT" rev-list --count HEAD 2>/dev/null)"; then
     :
 else
@@ -71,7 +71,7 @@ else
     BUILD_NUMBER=1
 fi
 [[ "$BUILD_NUMBER" =~ ^[0-9]+$ && "$BUILD_NUMBER" -gt 0 ]] || die "bad build number '$BUILD_NUMBER'"
-log "Keyclack $VERSION (build $BUILD_NUMBER)"
+log "Clacktile $VERSION (build $BUILD_NUMBER)"
 
 # --- 0b. Signing identity ---------------------------------------------------------
 IDENTITIES="$(security find-identity -v -p codesigning 2>/dev/null || true)"
@@ -101,8 +101,8 @@ first_identity() {
 
 SIGN_IDENTITY="-"
 SIGN_NAME="ad-hoc"
-if [[ -n "${KEYCLACK_SIGN_IDENTITY:-}" ]]; then
-    SIGN_IDENTITY="$KEYCLACK_SIGN_IDENTITY"
+if [[ -n "${CLACKTILE_SIGN_IDENTITY:-}" ]]; then
+    SIGN_IDENTITY="$CLACKTILE_SIGN_IDENTITY"
     if [[ "$SIGN_IDENTITY" != "-" ]]; then
         SIGN_NAME="$(identity_name "$SIGN_IDENTITY")"
         [[ -n "$SIGN_NAME" ]] || SIGN_NAME="$SIGN_IDENTITY"
@@ -118,7 +118,7 @@ else
     done
 fi
 case "$SIGN_NAME $SIGN_IDENTITY" in
-    *"$FORBIDDEN_IDENTITY_PATTERN"*) die "refusing to sign with '$SIGN_NAME': that identity is not Keyclack's to use" ;;
+    *"$FORBIDDEN_IDENTITY_PATTERN"*) die "refusing to sign with '$SIGN_NAME': that identity is not Clacktile's to use" ;;
 esac
 
 # --- 1. Compile ---------------------------------------------------------------

@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# Creates the Ed25519 key pair that signs Keyclack updates.
+# Creates the Ed25519 key pair that signs Clacktile updates.
 #
 # Usage: scripts/generate-update-key.sh [--force]
 #
 # The PRIVATE key goes straight into your login keychain as a generic password
-#   service: dev.keyclack.update-signing
+#   service: dev.clacktile.update-signing
 #   account: ed25519-private
 #   value:   base64 of the 32-byte raw key
 # and is never printed or written to disk. The PUBLIC key is printed; paste it
-# into Sources/KeyclackCore/Update/UpdateConfig.swift (publicKeyBase64).
+# into Sources/ClacktileCore/Update/UpdateConfig.swift (publicKeyBase64).
 #
-# Run this ONCE. Every installed copy of Keyclack trusts only the public key
+# Run this ONCE. Every installed copy of Clacktile trusts only the public key
 # it was built with, so replacing the key means copies already out there can
 # no longer verify (and will refuse) new updates. --force overwrites an
 # existing key anyway. Back the key up with scripts/export-update-key.sh.
@@ -18,7 +18,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-SERVICE="dev.keyclack.update-signing"
+SERVICE="dev.clacktile.update-signing"
 ACCOUNT="ed25519-private"
 
 FORCE=0
@@ -44,12 +44,12 @@ fi
 # interactive mode reads commands from stdin), so the secret never appears in
 # argv / `ps`. -U updates an existing item in place.
 PRIV="$(swift "$ROOT/scripts/sign-update.swift" generate)"
-printf 'add-generic-password -U -s %s -a %s -l "Keyclack update signing key (Ed25519)" -j "Signs Keyclack release zips. Losing it means installed copies cannot verify future updates." -w %s\n' \
+printf 'add-generic-password -U -s %s -a %s -l "Clacktile update signing key (Ed25519)" -j "Signs Clacktile release zips. Losing it means installed copies cannot verify future updates." -w %s\n' \
     "$SERVICE" "$ACCOUNT" "$PRIV" | security -i
 unset PRIV
 
 PUB="$(security find-generic-password -s "$SERVICE" -a "$ACCOUNT" -w \
     | swift "$ROOT/scripts/sign-update.swift" public)"
 echo "Stored the private key in the login keychain ($SERVICE / $ACCOUNT)."
-echo "Public key (put this in Sources/KeyclackCore/Update/UpdateConfig.swift):"
+echo "Public key (put this in Sources/ClacktileCore/Update/UpdateConfig.swift):"
 echo "$PUB"

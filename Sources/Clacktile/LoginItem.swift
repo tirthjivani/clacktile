@@ -65,9 +65,9 @@ enum LoginItemError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .notBundled:
-            return "Launch at Login needs the Keyclack app bundle. Build it with scripts/build-app.sh and run Keyclack.app."
+            return "Launch at Login needs the Clacktile app bundle. Build it with scripts/build-app.sh and run Clacktile.app."
         case .failed(let underlying):
-            return "macOS refused to change the login item (\(underlying)). Move Keyclack.app to /Applications and try again, or add it manually in System Settings > General > Login Items."
+            return "macOS refused to change the login item (\(underlying)). Move Clacktile.app to /Applications and try again, or add it manually in System Settings > General > Login Items."
         }
     }
 }

@@ -1,4 +1,4 @@
-# Releasing Keyclack
+# Releasing Clacktile
 
 One command builds, signs and publishes a release that every installed copy
 picks up through its built-in updater.
@@ -27,14 +27,14 @@ refused too. Release from `main`, whose commit count only grows.
    for the first release of that version); tag
    `v<version>` unused; the update-signing key is in the login keychain; `gh`
    is logged in as `tirthjivani`; the `origin` remote exists
-   (`KEYCLACK_RELEASE_REMOTE` picks another).
+   (`CLACKTILE_RELEASE_REMOTE` picks another).
 2. **Bump.** Writes `VERSION`, commits `Release v<version>`, tags `v<version>`.
 3. **Build.** Runs `scripts/build-app.sh` (signing identity chosen as described
    in the README; Developer ID > Apple Development > ad-hoc) and checks the
    built app carries the right version and build and passes
    `codesign --verify --deep --strict`.
-4. **Zip.** `ditto -c -k --sequesterRsrc --keepParent build/Keyclack.app
-   build/Keyclack-<version>.zip` (ditto keeps the signature's extended
+4. **Zip.** `ditto -c -k --sequesterRsrc --keepParent build/Clacktile.app
+   build/Clacktile-<version>.zip` (ditto keeps the signature's extended
    attributes and symlinks intact, unlike `zip`).
 5. **Sign + appcast.** Pipes the private key from the keychain into
    `scripts/sign-update.swift appcast`, which refuses to sign unless the key's
@@ -51,15 +51,15 @@ refused too. Release from `main`, whose commit count only grows.
      "notes" : "Quieter spacebar, faster start.",
      "publishedAt" : "2026-12-06T12:00:00Z",
      "sha256" : "<hex>",
-     "url" : "https://github.com/tirthjivani/keyclack/releases/download/v1.0.1/Keyclack-1.0.1.zip",
+     "url" : "https://github.com/tirthjivani/clacktile/releases/download/v1.0.1/Clacktile-1.0.1.zip",
      "version" : "1.0.1"
    }
    ```
 6. **Publish.** Pushes the branch and tag, then
-   `GH_TOKEN=$(gh auth token -u tirthjivani) gh release create v1.0.1 build/Keyclack-1.0.1.zip build/appcast.json --repo tirthjivani/keyclack --title "Keyclack 1.0.1" --notes …`.
+   `GH_TOKEN=$(gh auth token -u tirthjivani) gh release create v1.0.1 build/Clacktile-1.0.1.zip build/appcast.json --repo tirthjivani/clacktile --title "Clacktile 1.0.1" --notes …`.
 
 The apps read
-`https://github.com/tirthjivani/keyclack/releases/latest/download/appcast.json`,
+`https://github.com/tirthjivani/clacktile/releases/latest/download/appcast.json`,
 which GitHub always resolves to the newest release's `appcast.json`, so
 publishing the release is all it takes. Installed copies notice within a day,
 or immediately with *Check for Updates…*.
@@ -74,7 +74,7 @@ outputs land in `build/` (git-ignored).
 The GitHub repository does not exist yet. Before the first real release:
 
 ```sh
-gh repo create tirthjivani/keyclack --public --source . --remote origin   # as tirthjivani
+gh repo create tirthjivani/clacktile --public --source . --remote origin   # as tirthjivani
 scripts/release.sh 1.0.0 --notes "First release."
 ```
 
@@ -88,10 +88,10 @@ Updates are signed with an Ed25519 key pair created once by
 `scripts/generate-update-key.sh`:
 
 - **private key**: login keychain, generic password, service
-  `dev.keyclack.update-signing`, account `ed25519-private` (base64 of the
+  `dev.clacktile.update-signing`, account `ed25519-private` (base64 of the
   32 raw bytes). Never printed, never in the repo.
 - **public key**: `UpdateConfig.publicKeyBase64` in
-  `Sources/KeyclackCore/Update/UpdateConfig.swift`, compiled into every build.
+  `Sources/ClacktileCore/Update/UpdateConfig.swift`, compiled into every build.
 
 **Back it up now:** `scripts/export-update-key.sh` prints the steps
 (clipboard → password manager, or a copy in iCloud Keychain) and how to restore
@@ -143,17 +143,17 @@ the identity once, so Input Monitoring has to be granted one last time.
    appleid.apple.com):
 
    ```sh
-   xcrun notarytool store-credentials keyclack-notary \
+   xcrun notarytool store-credentials clacktile-notary \
        --apple-id you@example.com --team-id TEAMID --password <app-specific-password>
    ```
 3. Notarize and staple between building and zipping. Run the release in two
    halves, or add these lines to `release.sh` after step 3:
 
    ```sh
-   ditto -c -k --keepParent build/Keyclack.app build/notarize.zip
-   xcrun notarytool submit build/notarize.zip --keychain-profile keyclack-notary --wait
-   xcrun stapler staple build/Keyclack.app
-   spctl --assess --type execute --verbose build/Keyclack.app   # "source=Notarized Developer ID"
+   ditto -c -k --keepParent build/Clacktile.app build/notarize.zip
+   xcrun notarytool submit build/notarize.zip --keychain-profile clacktile-notary --wait
+   xcrun stapler staple build/Clacktile.app
+   spctl --assess --type execute --verbose build/Clacktile.app   # "source=Notarized Developer ID"
    ```
    then zip, sign and publish as usual. (`notarytool` and `stapler` ship with
    Xcode, which you will have installed for the certificate.)
@@ -172,32 +172,32 @@ the identity once, so Input Monitoring has to be granted one last time.
 ## Testing an update locally
 
 ```sh
-swift run -c release keyclack-bench --update-test   # the whole pipeline on fake bundles
+swift run -c release clacktile-bench --update-test   # the whole pipeline on fake bundles
 ```
 
 To try the real app against a local feed without publishing anything, build
 two versions, run `release.sh <next> --dry-run`, serve `build/` with
 `python3 -m http.server --bind 127.0.0.1 8000`, edit the `url` in
-`build/appcast.json` to `http://127.0.0.1:8000/Keyclack-<next>.zip`, and point
+`build/appcast.json` to `http://127.0.0.1:8000/Clacktile-<next>.zip`, and point
 the installed app at it:
 
 ```sh
-defaults write dev.keyclack.Keyclack UpdateFeedURL http://127.0.0.1:8000/appcast.json
+defaults write dev.clacktile.Clacktile UpdateFeedURL http://127.0.0.1:8000/appcast.json
 # ... Check for Updates… in the menu ...
-defaults delete dev.keyclack.Keyclack UpdateFeedURL
+defaults delete dev.clacktile.Clacktile UpdateFeedURL
 ```
 
 The override only relaxes the URL scheme (it allows `file://` and loopback
 `http://`); signature, checksum and bundle checks stay the same. Install
-attempts are logged to `~/Library/Caches/Keyclack/Updates/install.log`.
+attempts are logged to `~/Library/Caches/Clacktile/Updates/install.log`.
 
 ## Why not Sparkle
 
 Sparkle is excellent but brings a framework, an XPC installer and a UI layer.
-Keyclack's updater is a few hundred lines: a JSON feed, CryptoKit's Ed25519,
+Clacktile's updater is a few hundred lines: a JSON feed, CryptoKit's Ed25519,
 `ditto`, `codesign`, and a 40-line shell helper that swaps the bundle after
 the app quits. Downloads run in a short-lived `/usr/bin/curl` process rather
 than URLSession: measured on macOS 27, the first URLSession request costs a
 process about 0.8 MB that is never returned, and every new session leaves
-~25 KB more behind, while a child process leaves Keyclack's footprint exactly
-where it was (`keyclack-bench --update-test` checks this).
+~25 KB more behind, while a child process leaves Clacktile's footprint exactly
+where it was (`clacktile-bench --update-test` checks this).

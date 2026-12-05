@@ -1,14 +1,14 @@
 # Sound packs
 
-Keyclack ships with synthesised switches, but real recordings sound the most
+Clacktile ships with synthesised switches, but real recordings sound the most
 real. Drop a pack folder into
 
-    ~/Library/Application Support/Keyclack/Packs/<folder>/
+    ~/Library/Application Support/Clacktile/Packs/<folder>/
 
 (menu → *Custom Sounds → Open Sounds Folder…*); it appears the next time you
 open *Custom Sounds*, and picking the active pack again reloads it from disk. The folder name is the
 pack's identity (`pack:<folder>`), so renaming the folder makes it a new pack.
-Two formats are understood: Keyclack's own folder format and Mechvibes packs.
+Two formats are understood: Clacktile's own folder format and Mechvibes packs.
 If a zip unpacked into `Pack/Pack/…`, that is fine: a folder holding exactly
 one pack subfolder (and no audio of its own) is followed one level down.
 
@@ -17,10 +17,10 @@ one pack subfolder (and no audio of its own) is followed one level down.
 * Formats: WAV, AIFF, CAF, MP3, M4A/AAC, FLAC, Ogg Vorbis/Opus.
 * **Ogg/Opus**: if ffmpeg is installed (`brew install ffmpeg`, found at
   `/opt/homebrew/bin/ffmpeg` or `/usr/local/bin/ffmpeg`), Ogg files are
-  converted once into `~/Library/Caches/Keyclack/` and the cached copy is used
+  converted once into `~/Library/Caches/Clacktile/` and the cached copy is used
   from then on (the cache entry is keyed by path, size and modification time,
   and a stale entry is deleted when the file changes; entries unused for 30
-  days, for example from a deleted or renamed pack, are deleted too). Without ffmpeg Keyclack
+  days, for example from a deleted or renamed pack, are deleted too). Without ffmpeg Clacktile
   tries macOS's own decoder, and if that fails too, it asks you to install
   ffmpeg or convert the files to WAV/FLAC. ffmpeg is preferred even where
   macOS can decode Vorbis, because macOS's decoder shifts the timeline by
@@ -38,7 +38,7 @@ one pack subfolder (and no audio of its own) is followed one level down.
   350 one-second sounds at 48 kHz; real packs use 1-10 MB). Larger packs are
   refused with a message rather than loaded, so the app's memory stays flat.
 
-## Keyclack folder format
+## Clacktile folder format
 
 ```
 My Switches/
@@ -136,4 +136,4 @@ How a Mechvibes pack is mapped:
   use it. In a `"single"` pack, a missing sound file is an error.
 * Mouse sounds, the numpad keys Macs lack, and keys like Print Screen are
   ignored. `options.recommended_volume` and `random_pitch` are ignored too,
-  because Keyclack has its own volume and per-press variation.
+  because Clacktile has its own volume and per-press variation.

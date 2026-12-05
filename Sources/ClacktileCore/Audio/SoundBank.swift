@@ -17,7 +17,7 @@
 // alive until the mixer reports its generation retired.
 
 import Foundation
-import KeyclackDSP
+import ClacktileDSP
 
 /// One resolved (key, direction) entry. Plain old data so the tap thread can
 /// read it through a raw pointer with no Swift runtime involvement.
