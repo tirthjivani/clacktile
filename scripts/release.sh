@@ -244,7 +244,7 @@ GH_TOKEN="$GH_TOKEN_VALUE" gh release upload "$CHANNEL_TAG" "$ZIP" --repo "$REPO
 log "Creating the GitHub release"
 PRE=(); [[ "$BETA" == 1 ]] && PRE=(--prerelease)
 GH_TOKEN="$GH_TOKEN_VALUE" gh release create "$TAG" "$DMG_ARM" "$DMG_INTEL" "$APPCAST" \
-    --repo "$REPO" --title "$TITLE" --notes "$NOTES" "${PRE[@]}"
+    --repo "$REPO" --title "$TITLE" --notes "$NOTES" ${PRE[@]+"${PRE[@]}"}
 
 # The beta channel always offers the newest build, beta or stable.
 log "Updating the beta channel feed ($CHANNEL_TAG)"
