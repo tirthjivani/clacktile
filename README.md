@@ -50,7 +50,9 @@ and updates only work from the `.app`.
    `security find-identity -v -p codesigning`; `-` forces ad-hoc);
 2. a **Developer ID Application** certificate (paid Apple Developer Program);
 3. an **Apple Development** certificate (free with any Apple ID);
-4. otherwise **ad-hoc**, with a loud warning.
+4. the self-signed **Clacktile Code Signing** certificate in the login
+   keychain (free, no Apple account; releases are signed with it);
+5. otherwise **ad-hoc**, with a loud warning.
 
 What each one means for you:
 
@@ -64,6 +66,10 @@ What each one means for you:
   *Apple Development*, then rebuild. The identity stays the same across
   builds and updates, so the permission sticks. Good for your own Macs; other
   Macs see an app from an "unidentified developer".
+- **Clacktile Code Signing** (free, self-signed): the identity official
+  releases use. Like Apple Development, it stays the same across builds and
+  updates, so the permission sticks. Gatekeeper treats it like ad-hoc on
+  other Macs. How to create or restore it: [docs/RELEASING.md](docs/RELEASING.md).
 - **Developer ID + notarization** (paid program, $99/year): needed for
   "verified for other Macs" (no Gatekeeper warning when friends download it).
   No code changes needed; see [docs/RELEASING.md](docs/RELEASING.md).

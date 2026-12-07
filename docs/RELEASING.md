@@ -30,9 +30,11 @@ refused too. Release from `main`, whose commit count only grows.
    (`CLACKTILE_RELEASE_REMOTE` picks another).
 2. **Bump.** Writes `VERSION`, commits `Release v<version>`, tags `v<version>`.
 3. **Build.** Runs `scripts/build-app.sh` (signing identity chosen as described
-   in the README; Developer ID > Apple Development > ad-hoc) and checks the
-   built app carries the right version and build and passes
-   `codesign --verify --deep --strict`.
+   in the README; Developer ID > Apple Development > Clacktile Code Signing >
+   ad-hoc) and checks the built app carries the right version and build and
+   passes `codesign --verify --deep --strict`. It refuses an ad-hoc build
+   unless `CLACKTILE_ALLOW_ADHOC=1`, because users would lose Input
+   Monitoring on that update.
 4. **Zip.** `ditto -c -k --sequesterRsrc --keepParent build/Clacktile.app
    build/Clacktile-<version>.zip` (ditto keeps the signature's extended
    attributes and symlinks intact, unlike `zip`).
@@ -109,6 +111,7 @@ macOS ties the Input Monitoring grant to the app's code-signing identity.
 |----------|------|-----------------------------|------------|
 | ad-hoc | free | **no**: re-grant after every update | blocked by Gatekeeper |
 | Apple Development | free (Apple ID + Xcode) | yes | "unidentified developer" |
+| Clacktile Code Signing (self-signed) | free | yes | blocked by Gatekeeper, like ad-hoc |
 | Developer ID + notarization | $99/year | yes | opens normally |
 
 The updater adds its own pinning: when the running copy is signed with a real
@@ -117,6 +120,33 @@ certificate, an update must satisfy the running app's designated requirement
 compromised feed cannot swap in a differently signed app even with a valid
 signature. Ad-hoc copies have no stable identity to pin, so for them the
 Ed25519 signature is the whole check.
+
+### The self-signed "Clacktile Code Signing" certificate
+
+Releases after v1.0.1-beta.1 are signed with a self-signed certificate named
+`Clacktile Code Signing` (RSA 3072, code signing only, valid until 2046),
+kept in the release Mac's login keychain. Its designated requirement is
+
+```
+identifier "dev.clacktile.Clacktile" and certificate root = H"c882aa7e341af4609e990cc6d3816d068de1ad98"
+```
+
+so every build signed with it is the same app to macOS: Input Monitoring
+survives updates, and the updater pins updates to this certificate.
+
+**Back it up.** It is not in any Apple account. If it is lost, the next
+release has a new identity: users re-grant Input Monitoring, and copies
+already signed with this certificate refuse the update (the pin above), so
+they would have to download it by hand. Export it from Keychain Access
+(*login → My Certificates → Clacktile Code Signing → Export…*, .p12 with a
+strong password) and keep the file somewhere safe, like the update-signing
+key. To restore on a new Mac: `security import Clacktile.p12 -k
+~/Library/Keychains/login.keychain-db -T /usr/bin/codesign`, then answer
+*Always Allow* the first time `codesign` uses it.
+
+`security find-identity -v -p codesigning` does not list it (macOS does not
+trust self-signed roots), so `build-app.sh` finds it by name in
+`security find-identity -p codesigning`.
 
 ### Getting the free Apple Development certificate
 

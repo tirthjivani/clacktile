@@ -18,7 +18,11 @@
 #   2. the first "Developer ID Application:" identity (paid program);
 #   3. the first "Apple Development:" identity (free, from Xcode > Settings >
 #      Accounts with your Apple ID);
-#   4. ad-hoc, with a warning: macOS then treats every build as a new app and
+#   4. the self-signed "Clacktile Code Signing" identity in the login keychain
+#      (free, no Apple account; see docs/RELEASING.md). Not trusted by macOS,
+#      so it is looked up without -v, but its certificate gives every build the
+#      same designated requirement, so Input Monitoring survives updates;
+#   5. ad-hoc, with a warning: macOS then treats every build as a new app and
 #      Input Monitoring has to be granted again after each update.
 #
 # Needs only the Command Line Tools (no Xcode).
@@ -77,11 +81,14 @@ log "Clacktile $VERSION (build $BUILD_NUMBER)"
 
 # --- 0b. Signing identity ---------------------------------------------------------
 IDENTITIES="$(security find-identity -v -p codesigning 2>/dev/null || true)"
+# Includes untrusted identities: the self-signed one is never "valid".
+ALL_IDENTITIES="$(security find-identity -p codesigning 2>/dev/null || true)"
+SELF_SIGNED_NAME="Clacktile Code Signing"
 
 # Prints the quoted name for an identity given by name or SHA-1, if known.
 identity_name() {
     local want="$1"
-    printf '%s\n' "$IDENTITIES" | awk -v w="$want" '
+    printf '%s\n' "$ALL_IDENTITIES" | awk -v w="$want" '
         /^[[:space:]]*[0-9]+\)/ {
             hash = $2
             name = $0; sub(/^[^"]*"/, "", name); sub(/"[^"]*$/, "", name)
@@ -118,6 +125,19 @@ else
             break
         fi
     done
+    if [[ "$SIGN_IDENTITY" == "-" ]]; then
+        # Exact name, from the full list (this one is self-signed, so never "valid").
+        found="$(printf '%s\n' "$ALL_IDENTITIES" | awk -v n="$SELF_SIGNED_NAME" '
+            /^[[:space:]]*[0-9]+\)/ {
+                hash = $2
+                name = $0; sub(/^[^"]*"/, "", name); sub(/"[^"]*$/, "", name)
+                if (name == n) { print hash; exit }
+            }')"
+        if [[ -n "$found" ]]; then
+            SIGN_IDENTITY="$found"
+            SIGN_NAME="$SELF_SIGNED_NAME"
+        fi
+    fi
 fi
 if [[ -n "$FORBIDDEN_IDENTITY_PATTERN" && "$SIGN_NAME $SIGN_IDENTITY" == *"$FORBIDDEN_IDENTITY_PATTERN"* ]]; then
     die "refusing to sign with '$SIGN_NAME': it matches CLACKTILE_FORBIDDEN_IDENTITY"
@@ -198,8 +218,8 @@ xcrun strip -S -x "$EXE"
 if [[ "$SIGN_IDENTITY" == "-" ]]; then
     warn "no signing identity found: signing AD-HOC."
     warn "macOS will treat every build/update as a new app, so Input Monitoring must be"
-    warn "re-granted after each update. Fix: install Xcode, add your Apple ID in"
-    warn "Xcode > Settings > Accounts, create an 'Apple Development' certificate, rebuild."
+    warn "re-granted after each update. Fix: create the self-signed '$SELF_SIGNED_NAME'"
+    warn "certificate (docs/RELEASING.md) or an Apple Development certificate, then rebuild."
     codesign --force --sign - --identifier "$BUNDLE_ID" "$APP"
 else
     if [[ "$SIGN_NAME" == "Developer ID Application:"* ]]; then

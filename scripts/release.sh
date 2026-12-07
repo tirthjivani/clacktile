@@ -155,6 +155,10 @@ EXPECTED_BUILD="${CLACKTILE_BUILD_NUMBER:-$(git rev-list --count HEAD)}"
 [[ "$BUILT_BUILD" == "$EXPECTED_BUILD" ]] || die "built app says build $BUILT_BUILD, expected $EXPECTED_BUILD"
 codesign --verify --deep --strict "$APP" || die "the built app does not verify"
 if codesign -dvv "$APP" 2>&1 | grep -q '^Signature=adhoc'; then
+    # An ad-hoc release makes every user re-grant Input Monitoring after the
+    # update, so it needs an explicit opt-in.
+    [[ "${CLACKTILE_ALLOW_ADHOC:-}" == 1 ]] \
+        || die "the build is AD-HOC signed, so users would lose Input Monitoring on update. Restore the 'Clacktile Code Signing' certificate (docs/RELEASING.md), or set CLACKTILE_ALLOW_ADHOC=1 to ship it anyway."
     warn "this release is AD-HOC signed: users must re-grant Input Monitoring after updating to it."
 fi
 
