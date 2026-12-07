@@ -29,14 +29,18 @@ refused too. Release from `main`, whose commit count only grows.
    is logged in as `tirthjivani`; the `origin` remote exists
    (`CLACKTILE_RELEASE_REMOTE` picks another).
 2. **Bump.** Writes `VERSION`, commits `Release v<version>`, tags `v<version>`.
-3. **Build.** Runs `scripts/build-app.sh` (signing identity chosen as described
+3. **Build.** Runs `scripts/build-app.sh` three times (`--arch arm64`,
+   `--arch x86_64`, then `--universal`) (signing identity chosen as described
    in the README; Developer ID > Apple Development > Clacktile Code Signing >
    ad-hoc) and checks the built app carries the right version and build and
    passes `codesign --verify --deep --strict`. It refuses an ad-hoc build
    unless `CLACKTILE_ALLOW_ADHOC=1`, because users would lose Input
    Monitoring on that update.
-4. **Zip.** `ditto -c -k --sequesterRsrc --keepParent build/Clacktile.app
-   build/Clacktile-<version>.zip` (ditto keeps the signature's extended
+4. **DMGs and zip.** `build/Clacktile-Apple-Silicon.dmg` and
+   `build/Clacktile-Intel.dmg` (each the thin app plus an Applications
+   shortcut) are what people download. The universal app is zipped for the
+   updater: `ditto -c -k --sequesterRsrc --keepParent build/Clacktile.app
+   build/Clacktile-<tag>.zip` (ditto keeps the signature's extended
    attributes and symlinks intact, unlike `zip`).
 5. **Sign + appcast.** Pipes the private key from the keychain into
    `scripts/sign-update.swift appcast`, which refuses to sign unless the key's
@@ -53,12 +57,16 @@ refused too. Release from `main`, whose commit count only grows.
      "notes" : "Quieter spacebar, faster start.",
      "publishedAt" : "2026-12-06T12:00:00Z",
      "sha256" : "<hex>",
-     "url" : "https://github.com/tirthjivani/clacktile/releases/download/v1.0.1/Clacktile-1.0.1.zip",
+     "url" : "https://github.com/tirthjivani/clacktile/releases/download/beta-channel/Clacktile-v1.0.1.zip",
      "version" : "1.0.1"
    }
    ```
-6. **Publish.** Pushes the branch and tag, then
-   `GH_TOKEN=$(gh auth token -u tirthjivani) gh release create v1.0.1 build/Clacktile-1.0.1.zip build/appcast.json --repo tirthjivani/clacktile --title "Clacktile 1.0.1" --notes …`.
+6. **Publish.** Pushes the branch and tag, uploads the update zip to the
+   `beta-channel` feed release, then
+   `GH_TOKEN=$(gh auth token -u tirthjivani) gh release create v1.0.1 build/Clacktile-Apple-Silicon.dmg build/Clacktile-Intel.dmg build/appcast.json --repo tirthjivani/clacktile --title "Clacktile 1.0.1" --notes …`.
+   The release page shows the two DMGs, `appcast.json` (installed copies
+   read `releases/latest/download/appcast.json`, so it must stay on every
+   stable release) and GitHub's own source code archives.
 
 The apps read
 `https://github.com/tirthjivani/clacktile/releases/latest/download/appcast.json`,

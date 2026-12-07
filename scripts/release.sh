@@ -18,11 +18,17 @@
 #      first release), tag unused, signing key in
 #      the keychain and matching the app, gh logged in as tirthjivani*;
 #   2. write VERSION, commit "Release vX", tag vX*;
-#   3. scripts/build-app.sh (dry run: same version/build injected via env);
-#   4. ditto -c -k --sequesterRsrc --keepParent -> build/Clacktile-X.zip;
+#   3. scripts/build-app.sh three times: Apple silicon, Intel, and universal
+#      (dry run: same version/build injected via env);
+#   4. build/Clacktile-Apple-Silicon.dmg and build/Clacktile-Intel.dmg for
+#      people to download, and the universal app zipped for the updater as
+#      build/Clacktile-<tag>.zip;
 #   5. sign the zip with the keychain Ed25519 key (scripts/sign-update.swift),
 #      write build/appcast.json;
-#   6. push the branch and tag*, `gh release create` with zip + appcast*.
+#   6. push the branch and tag*; upload the zip to the "beta-channel" feed
+#      release*, then `gh release create` with the two DMGs + appcast.json*
+#      (installed copies read releases/latest/download/appcast.json, so it
+#      must stay on every stable release; the zip does not).
 #
 # Environment: CLACKTILE_RELEASE_REMOTE (default "origin"),
 # CLACKTILE_SIGN_IDENTITY (see build-app.sh).
@@ -146,7 +152,16 @@ fi
 
 # --- 3. Build -----------------------------------------------------------------------
 log "Building"
-bash scripts/build-app.sh
+# One thin app per Mac type for the DMGs, then the universal app last: that is
+# what the updater installs (on either kind of Mac) and what the checks below see.
+rm -rf build/thin && mkdir -p build/thin
+for arch in arm64 x86_64; do
+    bash scripts/build-app.sh --arch "$arch"
+    [[ "$(lipo -archs build/Clacktile.app/Contents/MacOS/Clacktile)" == "$arch" ]] \
+        || die "the $arch build is not $arch"
+    ditto build/Clacktile.app "build/thin/$arch/Clacktile.app"
+done
+bash scripts/build-app.sh --universal
 APP="build/Clacktile.app"
 BUILT_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")"
 BUILT_BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Contents/Info.plist")"
@@ -162,14 +177,33 @@ if codesign -dvv "$APP" 2>&1 | grep -q '^Signature=adhoc'; then
     warn "this release is AD-HOC signed: users must re-grant Input Monitoring after updating to it."
 fi
 
-# --- 4. Zip -------------------------------------------------------------------------
-ZIP="build/Clacktile-$VERSION.zip"
-rm -f "$ZIP"
+# --- 4. DMGs and the update zip ------------------------------------------------------
+# A DMG holds the app and an Applications shortcut to drag it onto.
+make_dmg() {
+    local app="$1" out="$2" stage
+    stage="$(mktemp -d build/dmg.XXXXXX)"
+    ditto "$app" "$stage/Clacktile.app"
+    ln -s /Applications "$stage/Applications"
+    rm -f "$out"
+    hdiutil create -quiet -volname "Clacktile" -srcfolder "$stage" -fs HFS+ -format UDZO -ov "$out"
+    rm -rf "$stage"
+    hdiutil verify -quiet "$out" || die "$out does not verify"
+    log "Made $out ($(stat -f%z "$out") bytes)"
+}
+DMG_ARM="build/Clacktile-Apple-Silicon.dmg"
+DMG_INTEL="build/Clacktile-Intel.dmg"
+make_dmg build/thin/arm64/Clacktile.app "$DMG_ARM"
+make_dmg build/thin/x86_64/Clacktile.app "$DMG_INTEL"
+
+ZIP="build/Clacktile-$TAG.zip"
+rm -f build/Clacktile-*.zip
 ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
 log "Zipped $ZIP ($(stat -f%z "$ZIP") bytes)"
 
 # --- 5. Sign + appcast --------------------------------------------------------------
-URL="https://github.com/$REPO/releases/download/$TAG/Clacktile-$VERSION.zip"
+# The update zip lives on the feed release, so the release page shows only
+# the DMGs (plus appcast.json, which installed copies look for there).
+URL="https://github.com/$REPO/releases/download/$CHANNEL_TAG/$(basename "$ZIP")"
 APPCAST="build/appcast.json"
 # The private key goes from the keychain to the signer through a pipe only.
 security find-generic-password -s "$SERVICE" -a "$ACCOUNT" -w \
@@ -186,7 +220,8 @@ sed 's/^/    /' "$APPCAST"
 if [[ "$DRY_RUN" == 1 ]]; then
     log "Dry run complete. A real run would now execute:"
     echo "    git push $REMOTE $BRANCH $TAG"
-    echo "    GH_TOKEN=\$(gh auth token -u $GH_USER) gh release create $TAG $ZIP $APPCAST \\"
+    echo "    gh release upload $CHANNEL_TAG $ZIP --clobber   (update zip, before the feed points at it)"
+    echo "    GH_TOKEN=\$(gh auth token -u $GH_USER) gh release create $TAG $DMG_ARM $DMG_INTEL $APPCAST \\"
     echo "        --repo $REPO --title \"$TITLE\" --notes \"$NOTES\"$([[ $BETA == 1 ]] && echo " --prerelease")"
     echo "    gh release upload $CHANNEL_TAG $APPCAST --clobber   (beta channel feed)"
     exit 0
@@ -196,18 +231,23 @@ log "Pushing $BRANCH and $TAG to $REMOTE"
 # gh is the git credential helper; GH_TOKEN makes it use the release account
 # rather than whichever gh account happens to be active.
 GH_TOKEN="$GH_TOKEN_VALUE" git push "$REMOTE" "$BRANCH" "$TAG"
+# The feed release holds the beta feed and every update zip. The zip goes up
+# first, so no feed ever points at a file that is not there yet.
+if ! GH_TOKEN="$GH_TOKEN_VALUE" gh release view "$CHANNEL_TAG" --repo "$REPO" >/dev/null 2>&1; then
+    GH_TOKEN="$GH_TOKEN_VALUE" gh release create "$CHANNEL_TAG" --repo "$REPO" --prerelease \
+        --target "$BRANCH" --title "Update feed" \
+        --notes "Files for the in-app updater. Not a release: download Clacktile from the releases above."
+fi
+log "Uploading the update zip to $CHANNEL_TAG"
+GH_TOKEN="$GH_TOKEN_VALUE" gh release upload "$CHANNEL_TAG" "$ZIP" --repo "$REPO" --clobber
+
 log "Creating the GitHub release"
 PRE=(); [[ "$BETA" == 1 ]] && PRE=(--prerelease)
-GH_TOKEN="$GH_TOKEN_VALUE" gh release create "$TAG" "$ZIP" "$APPCAST" \
+GH_TOKEN="$GH_TOKEN_VALUE" gh release create "$TAG" "$DMG_ARM" "$DMG_INTEL" "$APPCAST" \
     --repo "$REPO" --title "$TITLE" --notes "$NOTES" "${PRE[@]}"
 
 # The beta channel always offers the newest build, beta or stable.
 log "Updating the beta channel feed ($CHANNEL_TAG)"
-if ! GH_TOKEN="$GH_TOKEN_VALUE" gh release view "$CHANNEL_TAG" --repo "$REPO" >/dev/null 2>&1; then
-    GH_TOKEN="$GH_TOKEN_VALUE" gh release create "$CHANNEL_TAG" --repo "$REPO" --prerelease \
-        --target "$BRANCH" --title "Beta channel feed" \
-        --notes "Feed for copies on the beta channel. Not a release: download builds from the releases above."
-fi
 GH_TOKEN="$GH_TOKEN_VALUE" gh release upload "$CHANNEL_TAG" "$APPCAST" --repo "$REPO" --clobber
 if [[ "$BETA" == 1 ]]; then
     log "Released $TITLE to the beta channel."

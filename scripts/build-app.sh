@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Builds build/Clacktile.app from the Swift package.
 #
-# Usage: scripts/build-app.sh [--universal] [--install] [--run]
+# Usage: scripts/build-app.sh [--universal | --arch arm64|x86_64] [--install] [--run]
 #   --universal  build arm64 + x86_64 and lipo them (default: this Mac's arch)
+#   --arch A     build for one architecture (arm64 = Apple silicon, x86_64 = Intel)
 #   --install    copy the app to /Applications (or ~/Applications if
 #                /Applications is not writable)
 #   --run        launch the built (or installed) app afterwards
@@ -33,11 +34,16 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 UNIVERSAL=0
+ARCH=""
 INSTALL=0
 RUN=0
+want_arch=0
 for arg in "$@"; do
+    if [[ "$want_arch" == 1 ]]; then ARCH="$arg"; want_arch=0; continue; fi
     case "$arg" in
         --universal) UNIVERSAL=1 ;;
+        --arch) want_arch=1 ;;
+        --arch=*) ARCH="${arg#--arch=}" ;;
         --install) INSTALL=1 ;;
         --run) RUN=1 ;;
         -h|--help)
@@ -50,6 +56,12 @@ for arg in "$@"; do
             ;;
     esac
 done
+if [[ "$want_arch" == 1 ]]; then echo "error: --arch needs arm64 or x86_64" >&2; exit 64; fi
+case "$ARCH" in
+    ""|arm64|x86_64) ;;
+    *) echo "error: --arch must be arm64 or x86_64 (got '$ARCH')" >&2; exit 64 ;;
+esac
+if [[ -n "$ARCH" && "$UNIVERSAL" == 1 ]]; then echo "error: use --universal or --arch, not both" >&2; exit 64; fi
 
 BUNDLE_ID="dev.clacktile.Clacktile"
 PRODUCT="Clacktile"
@@ -155,9 +167,19 @@ if [[ "$UNIVERSAL" == 1 ]]; then
         log "swift build -c release --product $PRODUCT --triple $triple"
         swift build -c release --product "$PRODUCT" --triple "$triple"
         bin_path="$(swift build -c release --product "$PRODUCT" --triple "$triple" --show-bin-path)"
-        slices+=("$bin_path/$PRODUCT")
+        # Copied out at once: newer SwiftPM puts every triple's product at the
+        # same path, so the next build would overwrite this slice.
+        cp "$bin_path/$PRODUCT" "$BUILD_DIR/$PRODUCT.$arch"
+        slices+=("$BUILD_DIR/$PRODUCT.$arch")
     done
     lipo -create "${slices[@]}" -output "$BINARY"
+    rm -f "${slices[@]}"
+elif [[ -n "$ARCH" ]]; then
+    triple="$ARCH-apple-macosx13.0"
+    log "swift build -c release --product $PRODUCT --triple $triple"
+    swift build -c release --product "$PRODUCT" --triple "$triple"
+    bin_path="$(swift build -c release --product "$PRODUCT" --triple "$triple" --show-bin-path)"
+    cp "$bin_path/$PRODUCT" "$BINARY"
 else
     log "swift build -c release --product $PRODUCT"
     swift build -c release --product "$PRODUCT"
