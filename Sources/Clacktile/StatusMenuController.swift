@@ -14,6 +14,7 @@
 //   ──────────
 //   Launch at Login
 //   Check for Updates…   →   Install Update 1.0.1 & Relaunch (bold)
+//   Get Beta Updates                    (off: stable releases only)
 //   Downloading update…                             (only while installing)
 //   ──────────
 //   About Clacktile
@@ -56,6 +57,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     private var packSeparator: NSMenuItem!
     private var loginItem: NSMenuItem!
     private var updateItem: NSMenuItem!
+    private var betaItem: NSMenuItem!
     private var updateStatusItem: NSMenuItem!
 
     /// Packs currently represented in the submenu (to detect scan changes).
@@ -183,6 +185,9 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         menu.addItem(loginItem)
         updateItem = actionItem("Check for Updates…", #selector(updateClicked))
         menu.addItem(updateItem)
+        betaItem = actionItem("Get Beta Updates", #selector(toggleBetaUpdates))
+        betaItem.toolTip = "Also offer test versions before they are released. Off: stable releases only."
+        menu.addItem(betaItem)
         updateStatusItem = infoItem("")
         menu.addItem(updateStatusItem)
 
@@ -297,6 +302,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
             updateItem.isEnabled = false
         }
         updateItem.toolTip = updates.availableUpdate?.notes
+        betaItem.state = UserDefaults.standard.bool(forKey: UpdateConfig.betaUpdatesDefaultsKey) ? .on : .off
         setInfo(updateStatusItem, updates.statusLine)
     }
 
@@ -362,10 +368,16 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         }
     }
 
+    @objc private func toggleBetaUpdates() {
+        let key = UpdateConfig.betaUpdatesDefaultsKey
+        UserDefaults.standard.set(!UserDefaults.standard.bool(forKey: key), forKey: key)
+        app.updates?.channelChanged()
+    }
+
     @objc private func updateClicked() {
         guard let updates = app.updates else { return }
-        if case .available = updates.state {
-            updates.install()
+        if case .available(let feed) = updates.state {
+            updates.offerInstall(feed)   // says what is new, then installs on OK
         } else {
             updates.check(userInitiated: true)
         }

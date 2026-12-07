@@ -50,6 +50,7 @@ public final class Settings {
         public static let bufferFrames = "bufferFrames"
         public static let webBridge = "webBridge"
         static let requestedInputPermission = "inputPermission.requested"
+        static let inputRepairBuild = "inputPermission.repairedBuild"
         static let schemaVersion = "settingsVersion"
     }
 
@@ -196,6 +197,13 @@ public final class Settings {
     public var hasRequestedInputPermission: Bool {
         get { defaults.bool(forKey: Key.requestedInputPermission) }
         set { defaults.set(newValue, forKey: Key.requestedInputPermission) }
+    }
+
+    /// The build that last cleared a stale Input Monitoring entry (see
+    /// `InputPermission.resetStaleGrant`), so it happens at most once per build.
+    public var inputRepairBuild: Int {
+        get { defaults.integer(forKey: Key.inputRepairBuild) }
+        set { defaults.set(newValue, forKey: Key.inputRepairBuild) }
     }
 
     private static func clamp01(_ x: Float) -> Float {

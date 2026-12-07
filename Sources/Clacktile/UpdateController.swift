@@ -152,7 +152,19 @@ final class UpdateController: NSObject {
         }
     }
 
-    private func offerInstall(_ feed: UpdateFeed) {
+    /// Beta updates were switched on or off: forget an update found on the
+    /// other feed and look again on the new one.
+    func channelChanged() {
+        switch state {
+        case .installing: return
+        case .available: state = .idle
+        case .idle, .checking: break
+        }
+        if case .idle = state { check(userInitiated: false) }
+    }
+
+    /// Shows what the update brings (its notes) and asks before installing.
+    func offerInstall(_ feed: UpdateFeed) {
         var message = "You have \(UpdateConfig.forRunningApp().currentVersion). Clacktile will quit, update and reopen in a few seconds."
         if let notes = feed.notes?.trimmingCharacters(in: .whitespacesAndNewlines), !notes.isEmpty {
             let short = notes.count > 600 ? String(notes.prefix(599)) + "…" : notes

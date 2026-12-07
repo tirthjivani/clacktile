@@ -148,9 +148,13 @@ can still change it, see [Hidden settings](#hidden-settings).
 
 Clacktile checks for a new version 20 seconds after it starts and then once a
 day, silently. When one is available the menu-bar icon gets a small dot and
-the menu item becomes **Install Update 1.0.1 & Relaunch**. Nothing is
-installed until you click it, so Clacktile never restarts while you are typing.
+the menu item becomes **Install Update 1.0.1 & Relaunch**. Clicking it shows
+what the update brings and asks once more; nothing is installed until you
+say so, so Clacktile never restarts while you are typing.
 *Check for Updates…* checks right away and tells you the result.
+
+**Get Beta Updates** (in the menu, off by default) also offers test versions
+before they are released. Leave it off to get stable releases only.
 
 Installing downloads the new zip, checks it, swaps the app in place (wherever
 you keep it, as long as that folder is writable) and reopens it, in a few

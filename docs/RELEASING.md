@@ -253,7 +253,8 @@ scripts/release.sh 1.0.1 --notes "Final."                 # -> v1.0.1 stable
 - Every release, beta or stable, also uploads its `appcast.json` to the
   `beta-channel` pre-release. Copies on the beta channel read that feed, so
   they get each beta and then the final release.
-- Join / leave the beta channel on a Mac:
+- Join / leave the beta channel on a Mac: **Get Beta Updates** in the menu
+  (1.0.2 and later), or:
 
   ```sh
   defaults write dev.clacktile.Clacktile BetaUpdates -bool YES   # join

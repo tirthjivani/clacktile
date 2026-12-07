@@ -203,6 +203,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             stopPermissionPolling()
             return
         }
+        // Once per build: if the permission was asked for before but this
+        // build does not have it, the entry in System Settings is likely
+        // left over from a copy signed differently (it shows as on, but
+        // macOS ignores it). Clear it so the prompt below is the real one.
+        let build = Int(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "") ?? 0
+        if !InputPermission.isGranted, settings.hasRequestedInputPermission, build > 0,
+           settings.inputRepairBuild != build, let id = Bundle.main.bundleIdentifier {
+            settings.inputRepairBuild = build
+            if InputPermission.resetStaleGrant(bundleID: id) {
+                settings.hasRequestedInputPermission = false
+            }
+        }
         if !InputPermission.isGranted && !settings.hasRequestedInputPermission {
             // The system prompt, once per install (persisted): asking on
             // every launch would nag. Afterwards "Grant Input Monitoring…"
