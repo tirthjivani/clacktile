@@ -178,15 +178,32 @@ if codesign -dvv "$APP" 2>&1 | grep -q '^Signature=adhoc'; then
 fi
 
 # --- 4. DMGs and the update zip ------------------------------------------------------
-# A DMG holds the app and an Applications shortcut to drag it onto.
+# A DMG holds the app and an Applications shortcut to drag it onto, laid
+# out on a branded window: Resources/dmg/background.tiff (from
+# site/tools/dmg.html via site/tools/render-dmg.mjs) and Resources/dmg/DS_Store
+# (Finder's window layout: size, icon size and positions, background; made
+# once with Finder on a volume named "Clacktile", see docs/RELEASING.md).
 make_dmg() {
-    local app="$1" out="$2" stage
+    local app="$1" out="$2" stage rw mnt
     stage="$(mktemp -d build/dmg.XXXXXX)"
     ditto "$app" "$stage/Clacktile.app"
     ln -s /Applications "$stage/Applications"
+    mkdir "$stage/.background"
+    cp Resources/dmg/background.tiff "$stage/.background/background.tiff"
+    cp Resources/dmg/DS_Store "$stage/.DS_Store"
+    cp build/AppIcon.icns "$stage/.VolumeIcon.icns"
+    rw="$stage.rw.dmg"
+    hdiutil create -quiet -volname "Clacktile" -srcfolder "$stage" -fs HFS+ -format UDRW -ov "$rw"
+    # Mounted at a private path so an open "Clacktile" volume does not clash;
+    # only the volume's custom-icon flag is set here.
+    mnt="$(mktemp -d build/mnt.XXXXXX)"
+    hdiutil attach -quiet -nobrowse -noautoopen -mountpoint "$mnt" "$rw"
+    SetFile -a C "$mnt"
+    hdiutil detach -quiet "$mnt"
+    rmdir "$mnt"
     rm -f "$out"
-    hdiutil create -quiet -volname "Clacktile" -srcfolder "$stage" -fs HFS+ -format UDZO -ov "$out"
-    rm -rf "$stage"
+    hdiutil convert -quiet "$rw" -format UDZO -imagekey zlib-level=9 -o "$out"
+    rm -rf "$stage" "$rw"
     hdiutil verify -quiet "$out" || die "$out does not verify"
     log "Made $out ($(stat -f%z "$out") bytes)"
 }

@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- Background of the DMG window. The window opens at 660×420 points; the
+     image runs on to 1400×900 so a bigger window (Finder set to show its
+     toolbar and sidebar) still sits on the same dark grid. Rendered at 1x and
+     2x by site/tools/render-dmg.mjs into Resources/dmg/background.tiff. Finder
+     draws the app icon at (170, 205) and the Applications link at (490, 205)
+     on top, with their names under them in black whatever the appearance, so
+     each name gets a light label here to sit on. -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400..700&family=Geist+Mono:wght@400..600&display=swap">
+<link rel="stylesheet" href="../assets/css/site.css">
+<style>
+  html, body { margin: 0; width: 1400px; height: 900px; overflow: hidden; background: var(--bg); }
+  .dmg { position: relative; width: 660px; height: 420px; }
+  .grid { position: absolute; left: 0; top: 0; }
+  .label { position: absolute; top: 279px; width: 116px; height: 21px; margin-left: -58px; border-radius: 6px; background: #e6e6e6; }
+  .brand { position: absolute; left: 28px; top: 24px; display: flex; align-items: center; gap: 8px; }
+  .brand .mark { width: 22px; height: 19px; }
+  .brand .wordmark { font-size: 16px; }
+  .slot { position: absolute; width: 156px; height: 176px; border: 1px dashed rgba(255, 255, 255, 0.16); border-radius: 22px; }
+  .arrow { position: absolute; left: 0; top: 0; }
+  .say { position: absolute; margin: 0; left: 0; width: 660px; top: 340px; text-align: center; font: 500 15px/1.3 var(--sans); color: var(--text); letter-spacing: -0.005em; }
+  .note { position: absolute; margin: 0; left: 0; width: 660px; top: 372px; text-align: center; font: 400 11px/1.3 var(--mono); color: var(--text-3); }
+</style>
+</head>
+<body>
+<div class="dmg">
+  <svg class="grid" width="1400" height="900" aria-hidden="true">
+    <defs>
+      <pattern id="g" width="22" height="22" patternUnits="userSpaceOnUse"><path d="M22 0H0V22" fill="none" stroke="rgba(255,255,255,0.04)"/></pattern>
+      <radialGradient id="fade" gradientUnits="userSpaceOnUse" cx="330" cy="200" r="560"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#333"/></radialGradient>
+      <mask id="m"><rect width="1400" height="900" fill="url(#fade)"/></mask>
+    </defs>
+    <rect width="1400" height="900" fill="url(#g)" mask="url(#m)"/>
+  </svg>
+
+  <div class="brand">
+    <svg class="mark" viewBox="-1.5 -17.8 31.3 27.3" aria-hidden="true"><path class="m-body" d="M1.11 -0.23L5.1 -8.35L5.29 -8.69L5.66 -8.98L12.73 -13.06L13.23 -13.28L13.83 -13.39L14.46 -13.39L15.05 -13.28L15.56 -13.06L22.63 -8.98L23 -8.69L23.19 -8.35L27.18 -0.23L27.18 0.23L26.92 0.68L26.45 1.06L15.98 7.1L15.32 7.38L14.55 7.52L13.74 7.52L12.96 7.38L12.3 7.1L1.84 1.06L1.36 0.68L1.11 0.23Z"/><path class="m-top" d="M12.73 -13.06L13.23 -13.28L13.83 -13.39L14.46 -13.39L15.05 -13.28L15.56 -13.06L22.63 -8.98L23 -8.69L23.19 -8.35L23.19 -7.98L23 -7.64L22.63 -7.35L15.56 -3.27L15.05 -3.05L14.46 -2.94L13.83 -2.94L13.23 -3.05L12.73 -3.27L5.66 -7.35L5.29 -7.64L5.1 -7.98L5.1 -8.35L5.29 -8.69L5.66 -8.98Z"/><path class="m-line" d="M13.74 7.52L13.83 -2.94"/></svg>
+    <span class="wordmark">clacktile</span>
+  </div>
+
+  <!-- Dashed slots behind the two icons (centres 170,205 and 490,205). -->
+  <div class="slot" style="left: 92px; top: 125px"></div>
+  <div class="slot" style="left: 412px; top: 125px"></div>
+  <!-- Light labels under the icons, for Finder's black names (centre y about 289). -->
+  <div class="label" style="left: 170px"></div>
+  <div class="label" style="left: 490px"></div>
+
+  <svg class="arrow" width="660" height="420" aria-hidden="true">
+    <path d="M262 205H392" fill="none" stroke="rgba(237,237,237,0.55)" stroke-width="1.5" stroke-dasharray="5 6" stroke-linecap="round"/>
+    <path d="M384 197L396 205L384 213" fill="none" stroke="rgba(237,237,237,0.8)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  </svg>
+
+  <p class="say">Drag Clacktile to Applications</p>
+  <p class="note">Blocked on first open? System Settings › Privacy &amp; Security › Open Anyway</p>
+</div>
+<script>document.fonts.ready.then(() => (document.body.dataset.ready = "1"));</script>
+</body>
+</html>

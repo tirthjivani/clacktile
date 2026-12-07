@@ -129,6 +129,24 @@ compromised feed cannot swap in a differently signed app even with a valid
 signature. Ad-hoc copies have no stable identity to pin, so for them the
 Ed25519 signature is the whole check.
 
+### The DMG window
+
+Each DMG opens on a branded window: `Resources/dmg/background.tiff` (1x and
+2x) and `Resources/dmg/DS_Store` (Finder's layout: 660×420 window, no
+toolbar, 128 pt icons, the app at (170, 205) and Applications at (490, 205)).
+
+- **Background:** edit `site/tools/dmg.html`, serve `site/`, then run
+  `node site/tools/render-dmg.mjs`. Keep the icon centres where they are, or
+  regenerate the layout too. Finder draws the icon names in black whatever
+  the appearance, so the background puts a light label under each.
+- **Layout:** make a writable image with a volume named `Clacktile` holding
+  the app, an `Applications` link and `.background/background.tiff`, mount
+  it, set the window up through Finder's AppleScript (icon view, no toolbar,
+  bounds `{200, 120, 860, 568}`, icon size 128, the background picture and
+  the two positions), close it, and copy the volume's `.DS_Store` to
+  `Resources/dmg/DS_Store`. The background picture is found by volume name,
+  so the volume must stay `Clacktile`.
+
 ### The self-signed "Clacktile Code Signing" certificate
 
 Releases after v1.0.1-beta.1 are signed with a self-signed certificate named
