@@ -9,11 +9,17 @@
 // lines, shadow, ripples; faded at the edges with a CSS mask) and `model`
 // (case and keys, painted back to front). Strokes use
 // vector-effect: non-scaling-stroke, so lines stay hairlines at any size.
+//
+// The stage can show another machine in the keyboard's place: setModel()
+// crossfades to the typewriter (typewriter.js). Camera, framing, orbit,
+// ripples and the key springs belong to the stage; each model brings its own
+// geometry, paint order and drawing.
 
 import { Camera, ISO_PITCH, block, roundRect, circle, projectRing, pathOf, lineOf, bounds, hull } from "./iso.js";
 import { KEYS, WIDTH, DEPTH } from "./layout.js";
+import { el, setOnce, matrixOf, CAP, clamp } from "./svg.js";
+import { TypewriterModel } from "./typewriter.js";
 
-const NS = "http://www.w3.org/2000/svg";
 const GAP = 0.1, CAP_H = 0.42, TAPER = 0.085, TRAVEL = 0.24;
 const SIDE = 0.42, FRONT = 0.45, BACK = 0.95, CASE_H = 0.72;
 const SCALE = 40; // viewBox units per 1u at scale 1
@@ -27,13 +33,7 @@ const X0 = -SIDE, X1 = WIDTH + SIDE, Y0 = -BACK, Y1 = DEPTH + FRONT, ZT = CASE_H
 const BOX = [[X0, Y0, 0], [X1, Y0, 0], [X0, Y1, 0], [X1, Y1, 0], [X0, Y0, ZT], [X1, Y0, ZT], [X0, Y1, ZT], [X1, Y1, ZT]];
 const ARROWS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
 const GLYPH = { MetaLeft: "⌘", MetaRight: "⌘", AltLeft: "⌥", AltRight: "⌥", ControlLeft: "⌃", ShiftLeft: "⇧", ShiftRight: "⇧", CapsLock: "⇪", Tab: "⇥", Enter: "↩", Backspace: "⌫" };
-
-const el = (tag, attrs = {}, parent) => {
-  const n = document.createElementNS(NS, tag);
-  for (const k in attrs) n.setAttribute(k, attrs[k]);
-  if (parent) parent.appendChild(n);
-  return n;
-};
+const SWAP_MS = 300; // the crossfade between keyboard and typewriter
 
 export class Keyboard3D {
   /**
@@ -69,35 +69,75 @@ export class Keyboard3D {
     this.cam = new Camera({ scale: SCALE });
     this.view = { yaw: this.cam.yaw, pitch: this.cam.pitch };
     this.vel = { yaw: 0, pitch: 0 };
-    this.keys = KEYS.map((k) => ({ ...k, p: 0, v: 0, target: 0, held: false, lit: 0 }));
-    this.byCode = new Map(this.keys.map((k) => [k.code, k]));
     this.ripples = [];
     this.led = 0;
     this.color = "#f5d6a8";
     this.dirty = true;
     this.raf = 0;
     this.build();
+    // The machine on the stage, and the one fading out while they swap.
+    this.models = {};
+    this.m = this.modelFor("keyboard");
+    this.show(this.m, 1);
+    this.swap = null;
     this.bind();
     this.render(performance.now());
-    // Measure again once the legend font has loaded (it loads on first use).
-    this.fitLegends();
-    document.fonts?.ready.then(() => this.fitLegends());
-    document.fonts?.addEventListener?.("loadingdone", () => this.fitLegends());
   }
 
-  // A corner word wider than its cap ("control" on a 1u key) is set a little
-  // smaller, so it stays on the cap's top face at every angle. Measured on a
-  // hidden copy at a normal size: text this small measures with rounding.
-  fitLegends() {
-    if (!this._probe) this._probe = el("text", { class: "lg w-word", "font-size": 10 }, el("g", { class: "key", visibility: "hidden" }, this.model));
-    for (const k of this.keys) {
-      if (k.style !== "w") continue;
-      this._probe.textContent = k.legend;
-      const natural = this._probe.getComputedTextLength() / 10 * WORD;
-      const room = k.w - GAP - 2 * TAPER - WORD_PAD - 0.04;
-      const fit = natural > room ? +(WORD * room / natural).toFixed(3) : WORD;
-      if (natural > 0 && fit !== (k.wordSize || WORD)) { k.wordSize = fit; k.changed = true; }
+  /** The keys of the machine on the stage. */
+  get keys() { return this.m.keys; }
+  get byCode() { return this.m.byCode; }
+  get modelName() { return this.m.name; }
+
+  modelFor(name) {
+    if (!this.models[name]) {
+      const m = this.models[name] = name === "typewriter" ? new TypewriterModel(this) : new KeyboardModel(this);
+      m.setColor(this.color);
+      this.show(m, 0);
     }
+    return this.models[name];
+  }
+
+  /** Shows a machine at some opacity; 0 takes it off the stage (and out of hit testing). */
+  show(m, o) {
+    m.o = o;
+    for (const g of [m.gGround, m.gModel]) {
+      g.style.display = o > 0 ? "" : "none";
+      g.style.opacity = o >= 1 ? "" : o.toFixed(3);
+    }
+  }
+
+  /**
+   * Puts another machine on the stage: "keyboard" or "typewriter". The two
+   * crossfade (at once with reduced motion, or with instant) while the
+   * framing moves from one to the other; the angle and the visitor's turn
+   * stay as they are.
+   */
+  setModel(name, { instant = false } = {}) {
+    const next = this.modelFor(name);
+    if (next === this.m) return;
+    const prev = this.m;
+    // Keys held through the swap (Shift, say) stay held on the new machine.
+    const holding = prev.keys.filter((k) => k.held).map((k) => k.code);
+    this.releaseAll();
+    if (this.swap && this.swap.from !== next) this.show(this.swap.from, 0);
+    if (this.swap) this.swap.from.gModel.style.pointerEvents = "";
+    this.swap = null;
+    this.m = next;
+    next.stale = true;
+    for (const code of holding) {
+      const k = next.byCode.get(code);
+      if (k && !k.held) { k.held = true; k.target = 1; k.el.classList.add("down"); }
+    }
+    if (instant || this.reduced) {
+      this.show(prev, 0);
+      this.show(next, 1);
+    } else {
+      this.show(next, Math.max(next.o, 0.001));
+      prev.gModel.style.pointerEvents = "none";
+      this.swap = { from: prev, fromO: prev.o, toO: next.o, t0: performance.now(), e: 0 };
+    }
+    this._fitDirty = true;
     this.invalidate();
   }
 
@@ -112,54 +152,10 @@ export class Keyboard3D {
 
     this.gGrid = el("path", { class: "grid" }, this.ground);
     this.gGridMajor = el("path", { class: "grid major" }, this.ground);
-    this.gGuides = el("path", { class: "guide" }, this.ground);
-    this.gShadow = el("path", { class: "shadow", fill: "url(#kb-hatch)" }, this.ground);
-    this.gDim = el("g", { class: "dim" }, this.ground);
-    this.gDimLine = el("path", {}, this.gDim);
-    this.gDimText = el("text", { "text-anchor": "middle" }, this.gDim);
-    this.gDimText.textContent = "14.5u  ·  276 mm";
+    // Each machine's own ground (guides, shadow, dimension) goes in here.
+    this.groundSlot = el("g", {}, this.ground);
     this.gRipples = el("g", { class: "ripples" }, this.ground);
     this.ripplePool = [];
-
-    const kase = el("g", { class: "case" }, this.model);
-    this.cBody = el("path", { class: "body" }, kase);
-    this.cTop = el("path", { class: "top" }, kase);
-    this.cRidge = el("path", { class: "ridge" }, kase);
-    this.cWell = el("path", { class: "well" }, kase);
-    this.cBadge = el("text", { class: "badge" }, kase);
-    this.cBadge.textContent = "clacktile";
-    this.cSpec = el("text", { class: "spec", "text-anchor": "end" }, kase);
-    this.cSpec.textContent = "ANSI · 78 keys · 1u = 19.05 mm";
-    this.cLed = el("path", { class: "led" }, kase);
-
-    // Keys are clipped to the space above the well, so a key sinking below
-    // the plate disappears behind the case rim instead of painting over it.
-    const mdefs = el("defs", {}, this.model);
-    const clip = el("clipPath", { id: "kb-well-clip", clipPathUnits: "userSpaceOnUse" }, mdefs);
-    this.clipPath = el("path", {}, clip);
-    this.gKeys = el("g", { class: "keys", "clip-path": "url(#kb-well-clip)" }, this.model);
-    for (const k of this.keys) {
-      const g = el("g", { class: "key", "data-code": k.code });
-      k.el = g;
-      k.body = el("path", { class: "body" }, g);
-      k.top = el("path", { class: "top" }, g);
-      k.ridge = el("path", { class: "ridge" }, g);
-      k.dish = el("path", { class: "dish" }, g);
-      k.texts = [];
-      const add = (txt, cls) => { const t = el("text", { class: "lg " + cls }, g); t.textContent = txt; k.texts.push(t); return t; };
-      if (k.code === "Power") {
-        k.ring = el("path", { class: "ring" }, g);
-      } else if (k.style === "s") {
-        const [a, b] = k.legend.split("\n");
-        add(a, "s-top"); add(b, "s-bot");
-      } else if (k.style === "w") {
-        if (GLYPH[k.code]) add(GLYPH[k.code], "w-glyph");
-        add(k.legend, "w-word");
-      } else if (k.legend) {
-        add(k.legend, k.style === "f" ? "f" : "c");
-      }
-      this.gKeys.appendChild(g);
-    }
     this.stage.append(this.ground, this.model);
   }
 
@@ -280,9 +276,12 @@ export class Keyboard3D {
 
   // ---------- Input ----------
 
-  /** source: "pointer" (sound plays through onKey), "key" (already handled), "ghost" (silent) */
-  down(code, source = "key") {
-    const k = this.byCode.get(code);
+  /**
+   * source: "pointer" (sound plays through onKey), "key" (already handled), "ghost" (silent).
+   * print: false for a shortcut (Cmd, Ctrl or Alt held): the key moves, the typewriter prints nothing.
+   */
+  down(code, source = "key", { print = true } = {}) {
+    const m = this.m, k = m.byCode.get(code);
     if (k) {
       if (k.held) return;
       k.held = true;
@@ -295,12 +294,14 @@ export class Keyboard3D {
       }
       this.led = 1;
     }
+    // The typewriter prints what is typed, drawn key or not.
+    if (print && m.type && m.type(code, k)) this.led = 1;
     if (source === "pointer") this.onKey(code, "down");
     this.invalidate();
   }
 
   up(code, source = "key") {
-    const k = this.byCode.get(code);
+    const k = this.m.byCode.get(code);
     if (k) {
       if (!k.held) return;
       k.held = false;
@@ -312,10 +313,13 @@ export class Keyboard3D {
   }
 
   releaseAll() {
-    for (const k of this.keys) if (k.held) this.up(k.code, "key");
+    for (const k of this.m.keys) if (k.held) this.up(k.code, "key");
   }
 
-  setColor(c) { this.color = c; this.cLed.style.setProperty("--led", c); }
+  setColor(c) {
+    this.color = c;
+    for (const name in this.models) this.models[name].setColor(c);
+  }
 
   /** 0 is the hero framing, 1 the play framing; anything between blends them. */
   setProgress(p) {
@@ -377,8 +381,9 @@ export class Keyboard3D {
   intro() {
     if (this.reduced) return Promise.resolve();
     this.offset = { yaw: -22, pitch: 26 };
-    for (const k of this.keys) { k.p = 1.6; k.v = 0; k.target = 1.6; }
-    for (const k of this.keys) {
+    const keys = this.m.keys;
+    for (const k of keys) { k.p = 1.6; k.v = 0; k.target = 1.6; }
+    for (const k of keys) {
       const delay = 120 + (k.x + k.y * 1.6) * 34;
       setTimeout(() => { if (!k.held) k.target = 0; this.invalidate(); }, delay);
     }
@@ -410,6 +415,11 @@ export class Keyboard3D {
     this.frame(now);
   }
 
+  /** The machines being drawn: the one on the stage, and one fading out. */
+  shown() {
+    return this.swap ? [this.swap.from, this.m] : [this.m];
+  }
+
   frame(now) {
     this.raf = 0;
     // A second draw in the same frame (see flush) moves nothing on.
@@ -425,23 +435,42 @@ export class Keyboard3D {
       busy = true;
     }
 
+    // Crossfade between machines.
+    const s = this.swap;
+    if (s) {
+      const a = Math.min(1, Math.max(0, now - s.t0) / SWAP_MS);
+      s.e = a * a * (3 - 2 * a);
+      this.show(this.m, s.toO + (1 - s.toO) * s.e);
+      this.show(s.from, s.fromO * (1 - s.e));
+      if (a >= 1) {
+        s.from.gModel.style.pointerEvents = "";
+        this.swap = null;
+        this._fitDirty = true;
+      }
+      busy = true;
+    }
+
     // Key springs, chosen by what the key is doing (not by direction, so the
     // release spring runs through its overshoot): stiff and critically damped
     // going down, softer with one bounce coming back up.
-    for (const k of this.keys) {
-      const down = k.target > 0.5;
-      const kk = down ? 9000 : 900, c = 2 * Math.sqrt(kk) * (down ? 1 : 0.42);
-      if (this.reduced) { if (k.p !== k.target) k.changed = true; k.p = k.target; k.v = 0; }
-      else {
-        const steps = Math.max(2, Math.ceil(dt / 0.004)), h = dt / steps; // stable for the stiff spring
-        for (let i = 0; i < steps; i++) {
-          const a = kk * (k.target - k.p) - c * k.v;
-          k.v += a * h; k.p += k.v * h;
+    for (const m of this.shown()) {
+      for (const k of m.keys) {
+        const down = k.target > 0.5;
+        const kk = down ? 9000 : 900, c = 2 * Math.sqrt(kk) * (down ? 1 : 0.42);
+        if (this.reduced) { if (k.p !== k.target) k.changed = true; k.p = k.target; k.v = 0; }
+        else {
+          const steps = Math.max(2, Math.ceil(dt / 0.004)), h = dt / steps; // stable for the stiff spring
+          for (let i = 0; i < steps; i++) {
+            const a = kk * (k.target - k.p) - c * k.v;
+            k.v += a * h; k.p += k.v * h;
+          }
         }
+        if (Math.abs(k.target - k.p) > 0.002 || Math.abs(k.v) > 0.01) { busy = true; k.moving = true; }
+        else if (k.moving) { k.p = k.target; k.v = 0; k.moving = false; k.changed = true; }
+        if (!k.held && k.lit > 0) { k.lit = Math.max(0, k.lit - dt * 3.5); busy = true; }
       }
-      if (Math.abs(k.target - k.p) > 0.002 || Math.abs(k.v) > 0.01) { busy = true; k.moving = true; }
-      else if (k.moving) { k.p = k.target; k.v = 0; k.moving = false; k.changed = true; }
-      if (!k.held && k.lit > 0) { k.lit = Math.max(0, k.lit - dt * 3.5); busy = true; }
+      // The machine's own moving parts (the typewriter's carriage).
+      if (m.tick && m.tick(now)) busy = true;
     }
     if (this.led > 0) { this.led = Math.max(0, this.led - dt * 4); busy = true; }
     if (this.ripples.length) busy = true;
@@ -467,60 +496,201 @@ export class Keyboard3D {
     const camChanged = cam.yaw !== this.view.yaw || cam.pitch !== this.view.pitch || relayout;
     if (camChanged) {
       cam.set(this.view.yaw, this.view.pitch);
-      this.layout();
+      this.layoutGround();
+      for (const name in this.models) this.models[name].stale = true;
     }
-    if (camChanged || e !== this._e) { this.fit(e); this._e = e; }
+    const shown = this.shown();
+    for (const m of shown) {
+      const fresh = m.stale;
+      if (fresh) { m.layout(cam); m.stale = false; }
+      for (const k of m.keys) {
+        if (fresh || k.moving || k.changed) { m.drawKey(k); k.changed = false; }
+        k.el.style.setProperty("--lit", k.lit.toFixed(3));
+      }
+      if (m.draw) m.draw(fresh);
+    }
+    if (camChanged || e !== this._e || this.swap || this._fitDirty) { this.fit(e); this._e = e; this._fitDirty = false; }
     this.dirtyLayout = false;
-    for (const k of this.keys) {
-      if (camChanged || k.moving || k.changed) { this.drawKey(k); k.changed = false; }
-      k.el.style.setProperty("--lit", k.lit.toFixed(3));
-    }
-    this.cLed.style.opacity = (0.25 + this.led * 0.75).toFixed(3);
+    this.m.setLed(this.led);
     this.drawRipples(now);
   }
 
   // Where the drawing sits on the stage: fitted into the hero and the play
   // region at the current angle, then blended by scroll progress. The
   // viewBox matches the stage's aspect exactly, so the grid fills the rest.
+  // While two machines swap, the grid glides from one framing to the other
+  // and each machine stays pinned to its own, so neither grows past it.
   fit(e) {
+    const W = this.W, H = this.H, a = this.m;
+    let p = this.place(a, e);
+    if (this.swap) {
+      const b = this.swap.from, q = this.place(b, e), s = this.swap.e;
+      const k = Math.exp(Math.log(q.k) + (Math.log(p.k) - Math.log(q.k)) * s);
+      const mix = (key) => q[key] + (p[key] - q[key]) * s;
+      // Blend the stage-centre's position in the drawing, so the view glides.
+      const cx = mix("cx"), cy = mix("cy");
+      const v = { k, vx: cx - W / 2 / k, vy: cy - H / 2 / k, gx: mix("gx"), gy: mix("gy") };
+      pin(a, p, v);
+      pin(b, q, v);
+      p = v;
+    } else if (a.pinned) pin(a, null);
+    const vb = `${p.vx.toFixed(2)} ${p.vy.toFixed(2)} ${(W / p.k).toFixed(2)} ${(H / p.k).toFixed(2)}`;
+    this.model.setAttribute("viewBox", vb);
+    this.ground.setAttribute("viewBox", vb);
+    // The grid's fade follows the drawing.
+    this.ground.style.setProperty("--gx", p.gx.toFixed(1) + "%");
+    this.ground.style.setProperty("--gy", p.gy.toFixed(1) + "%");
+  }
+
+  /**
+   * The viewBox that fits a machine's corners at scroll progress e. A machine
+   * may also name points it reaches past them (m.reach), kept clear of
+   * hero.avoid without counting toward its size.
+   */
+  place(m, e) {
     const cam = this.cam, { hero, play } = this.fr, W = this.W, H = this.H;
-    const pts = BOX.map((p) => cam.project(...p));
-    const b = boundsOf(pts), outline = hull(pts);
+    const pts = m.box.map((p) => cam.project(...p));
+    const b = boundsOf(pts), outline = m.reach ? hull(m.reach.map((p) => cam.project(...p))) : hull(pts);
     const a = e < 1 ? placeBox(b, outline, hero.region, hero.avoid) : null;
     const c = e > 0 ? placeBox(b, outline, play.region, null) : null;
     const mix = (key) => (a && c ? a[key] + (c[key] - a[key]) * e : (a || c)[key]);
     const k = mix("k"), x = mix("x"), y = mix("y");
-    const vb = `${(b.x0 - x / k).toFixed(2)} ${(b.y0 - y / k).toFixed(2)} ${(W / k).toFixed(2)} ${(H / k).toFixed(2)}`;
-    this.model.setAttribute("viewBox", vb);
-    this.ground.setAttribute("viewBox", vb);
-    // The grid's fade follows the keyboard.
-    this.ground.style.setProperty("--gx", ((x + b.w * k / 2) / W * 100).toFixed(1) + "%");
-    this.ground.style.setProperty("--gy", ((y + b.h * k * 0.6) / H * 100).toFixed(1) + "%");
+    const vx = b.x0 - x / k, vy = b.y0 - y / k;
+    return {
+      k, vx, vy, cx: vx + W / 2 / k, cy: vy + H / 2 / k,
+      gx: (x + b.w * k / 2) / W * 100, gy: (y + b.h * k * 0.6) / H * 100,
+    };
   }
 
+  // Ground grid, 1u, with every 4th line stronger. Far past the keyboard:
+  // the CSS mask fades it out.
+  layoutGround() {
+    const cam = this.cam, G = 26;
+    let minor = "", major = "";
+    for (let i = Math.floor(X0 - G); i <= Math.ceil(X1 + G); i++) {
+      const seg = lineOf(cam.project(i, Y0 - G, 0), cam.project(i, Y1 + G, 0));
+      if (i % 4 === 0) major += seg; else minor += seg;
+    }
+    for (let j = Math.floor(Y0 - G); j <= Math.ceil(Y1 + G); j++) {
+      const seg = lineOf(cam.project(X0 - G, j, 0), cam.project(X1 + G, j, 0));
+      if (j % 4 === 0) major += seg; else minor += seg;
+    }
+    this.gGrid.setAttribute("d", minor);
+    this.gGridMajor.setAttribute("d", major);
+  }
+
+  drawRipples(now) {
+    const cam = this.cam, life = 1150;
+    this.ripples = this.ripples.filter((r) => now - r.t < life);
+    while (this.ripplePool.length < this.ripples.length) this.ripplePool.push(el("path", { class: "ripple" }, this.gRipples));
+    this.ripplePool.forEach((p, i) => {
+      const r = this.ripples[i];
+      if (!r) { if (p.getAttribute("d")) p.setAttribute("d", ""); return; }
+      const a = (now - r.t) / life;
+      const radius = 0.5 + (1 - Math.pow(1 - a, 2.2)) * 9.5;
+      p.setAttribute("d", pathOf(projectRing(cam, circle(r.x, r.y, radius, 64), 0)));
+      p.style.opacity = ((1 - a) * (1 - a) * (r.ghost ? 0.6 : 1)).toFixed(3);
+    });
+  }
+}
+
+/**
+ * The keyboard itself: case, keys and its ground furniture (construction
+ * lines, hatched shadow, dimension). A machine for Keyboard3D, which calls
+ * layout() when the camera moves and drawKey() when a key moves.
+ */
+class KeyboardModel {
+  constructor(host) {
+    this.host = host;
+    this.name = "keyboard";
+    this.box = BOX;
+    this.keys = KEYS.map((k) => ({ ...k, p: 0, v: 0, target: 0, held: false, lit: 0 }));
+    this.byCode = new Map(this.keys.map((k) => [k.code, k]));
+    this.build();
+    // Measure again once the legend font has loaded (it loads on first use).
+    this.fitLegends();
+    document.fonts?.ready.then(() => this.fitLegends());
+    document.fonts?.addEventListener?.("loadingdone", () => this.fitLegends());
+  }
+
+  // A corner word wider than its cap ("control" on a 1u key) is set a little
+  // smaller, so it stays on the cap's top face at every angle. Measured on a
+  // hidden copy at a normal size: text this small measures with rounding.
+  fitLegends() {
+    if (!this._probe) this._probe = el("text", { class: "lg w-word", "font-size": 10 }, el("g", { class: "key", visibility: "hidden" }, this.host.model));
+    for (const k of this.keys) {
+      if (k.style !== "w") continue;
+      this._probe.textContent = k.legend;
+      const natural = this._probe.getComputedTextLength() / 10 * WORD;
+      const room = k.w - GAP - 2 * TAPER - WORD_PAD - 0.04;
+      const fit = natural > room ? +(WORD * room / natural).toFixed(3) : WORD;
+      if (natural > 0 && fit !== (k.wordSize || WORD)) { k.wordSize = fit; k.changed = true; }
+    }
+    this.host.invalidate();
+  }
+
+  build() {
+    const gg = this.gGround = el("g", { class: "m-keyboard" }, this.host.groundSlot);
+    this.gGuides = el("path", { class: "guide" }, gg);
+    this.gShadow = el("path", { class: "shadow", fill: "url(#kb-hatch)" }, gg);
+    this.gDim = el("g", { class: "dim" }, gg);
+    this.gDimLine = el("path", {}, this.gDim);
+    this.gDimText = el("text", { "text-anchor": "middle" }, this.gDim);
+    this.gDimText.textContent = "14.5u  ·  276 mm";
+
+    const gm = this.gModel = el("g", { class: "m-keyboard" }, this.host.model);
+    const kase = el("g", { class: "case" }, gm);
+    this.cBody = el("path", { class: "body" }, kase);
+    this.cTop = el("path", { class: "top" }, kase);
+    this.cRidge = el("path", { class: "ridge" }, kase);
+    this.cWell = el("path", { class: "well" }, kase);
+    this.cBadge = el("text", { class: "badge" }, kase);
+    this.cBadge.textContent = "clacktile";
+    this.cSpec = el("text", { class: "spec", "text-anchor": "end" }, kase);
+    this.cSpec.textContent = "ANSI · 78 keys · 1u = 19.05 mm";
+    this.cLed = el("path", { class: "led" }, kase);
+
+    // Keys are clipped to the space above the well, so a key sinking below
+    // the plate disappears behind the case rim instead of painting over it.
+    const mdefs = el("defs", {}, gm);
+    const clip = el("clipPath", { id: "kb-well-clip", clipPathUnits: "userSpaceOnUse" }, mdefs);
+    this.clipPath = el("path", {}, clip);
+    this.gKeys = el("g", { class: "keys", "clip-path": "url(#kb-well-clip)" }, gm);
+    for (const k of this.keys) {
+      const g = el("g", { class: "key", "data-code": k.code });
+      k.el = g;
+      k.body = el("path", { class: "body" }, g);
+      k.top = el("path", { class: "top" }, g);
+      k.ridge = el("path", { class: "ridge" }, g);
+      k.dish = el("path", { class: "dish" }, g);
+      k.texts = [];
+      const add = (txt, cls) => { const t = el("text", { class: "lg " + cls }, g); t.textContent = txt; k.texts.push(t); return t; };
+      if (k.code === "Power") {
+        k.ring = el("path", { class: "ring" }, g);
+      } else if (k.style === "s") {
+        const [a, b] = k.legend.split("\n");
+        add(a, "s-top"); add(b, "s-bot");
+      } else if (k.style === "w") {
+        if (GLYPH[k.code]) add(GLYPH[k.code], "w-glyph");
+        add(k.legend, "w-word");
+      } else if (k.legend) {
+        add(k.legend, k.style === "f" ? "f" : "c");
+      }
+      this.gKeys.appendChild(g);
+    }
+  }
+
+  setColor(c) { this.cLed.style.setProperty("--led", c); }
+  setLed(v) { this.cLed.style.opacity = (0.25 + v * 0.75).toFixed(3); }
+
   // Everything that changes only with the camera.
-  layout() {
-    const cam = this.cam;
+  layout(cam) {
+    this.cam = cam;
     const x0 = X0, x1 = X1, y0 = Y0, y1 = Y1;
     // Seen from behind, printed text is turned round so it never reads
     // upside down. The plane's own axes keep it from ever reading mirrored.
     const flip = cam.ct < 0;
     this.flip = flip;
-
-    // Ground grid, 1u, with every 4th line stronger. Far past the keyboard:
-    // the CSS mask fades it out.
-    const G = 26;
-    let minor = "", major = "";
-    for (let i = Math.floor(x0 - G); i <= Math.ceil(x1 + G); i++) {
-      const seg = lineOf(cam.project(i, y0 - G, 0), cam.project(i, y1 + G, 0));
-      if (i % 4 === 0) major += seg; else minor += seg;
-    }
-    for (let j = Math.floor(y0 - G); j <= Math.ceil(y1 + G); j++) {
-      const seg = lineOf(cam.project(x0 - G, j, 0), cam.project(x1 + G, j, 0));
-      if (j % 4 === 0) major += seg; else minor += seg;
-    }
-    this.gGrid.setAttribute("d", minor);
-    this.gGridMajor.setAttribute("d", major);
 
     // Construction lines: the case's edges, extended.
     const L = 40;
@@ -649,45 +819,21 @@ export class Keyboard3D {
       else this.gKeys.insertBefore(n, ref);
     }
   }
-
-  drawRipples(now) {
-    const cam = this.cam, life = 1150;
-    this.ripples = this.ripples.filter((r) => now - r.t < life);
-    while (this.ripplePool.length < this.ripples.length) this.ripplePool.push(el("path", { class: "ripple" }, this.gRipples));
-    this.ripplePool.forEach((p, i) => {
-      const r = this.ripples[i];
-      if (!r) { if (p.getAttribute("d")) p.setAttribute("d", ""); return; }
-      const a = (now - r.t) / life;
-      const radius = 0.5 + (1 - Math.pow(1 - a, 2.2)) * 9.5;
-      p.setAttribute("d", pathOf(projectRing(cam, circle(r.x, r.y, radius, 64), 0)));
-      p.style.opacity = ((1 - a) * (1 - a) * (r.ghost ? 0.6 : 1)).toFixed(3);
-    });
-  }
 }
 
-function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
-
-// Sets an attribute only when its value changes. The legends' sizes and
-// anchors almost never do, and skipping them keeps a turn cheap.
-function setOnce(node, name, value) {
-  const key = "_" + name;
-  if (node[key] === value) return;
-  node[key] = value;
-  node.setAttribute(name, value);
+/**
+ * Draws a machine at its own framing P inside a viewBox set for framing V
+ * (both {k, vx, vy}), or, with no P, at the viewBox's own.
+ */
+function pin(m, P, V) {
+  const r = P ? P.k / V.k : 1;
+  const t = P ? `matrix(${r.toFixed(5)} 0 0 ${r.toFixed(5)} ${(V.vx - r * P.vx).toFixed(3)} ${(V.vy - r * P.vy).toFixed(3)})` : null;
+  for (const g of [m.gGround, m.gModel]) { if (t) g.setAttribute("transform", t); else g.removeAttribute("transform"); }
+  m.pinned = !!P;
 }
 
 /** Scroll progress, eased in and out so the turn starts and lands softly. */
 function ease(p) { return p * p * (3 - 2 * p); }
-
-// Height of a line of capitals or ascenders, as a share of the font size:
-// how far a label shifts so that, turned round, it covers the same strip.
-const CAP = 0.72;
-
-/** An SVG matrix from planeMatrix, optionally turned half round within its plane. */
-function matrixOf(m, flip) {
-  const s = flip ? -1 : 1;
-  return `matrix(${(m[0] * s).toFixed(3)} ${(m[1] * s).toFixed(3)} ${(m[2] * s).toFixed(3)} ${(m[3] * s).toFixed(3)} ${m[4].toFixed(3)} ${m[5].toFixed(3)})`;
-}
 
 function boundsOf(pts) {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -724,10 +870,13 @@ function placeBox(b, outline, reg, keep) {
 /**
  * Screen size of the whole keyboard at an angle, in drawing units: for laying
  * a page out around it. With dims, it also takes in the dimension line and its
- * label on the ground in front.
+ * label on the ground in front; with guide, the construction line behind it.
  */
-export function outlineAt(yaw, pitch, dims = false) {
-  return bounds(new Camera({ yaw, pitch, scale: SCALE }), dims ? BOX.concat([[0, Y1 + 1.5, 0], [WIDTH, Y1 + 1.5, 0]]) : BOX);
+export function outlineAt(yaw, pitch, dims = false, guide = false) {
+  let pts = BOX;
+  if (dims) pts = pts.concat([[0, Y1 + 1.5, 0], [WIDTH, Y1 + 1.5, 0]]);
+  if (guide) pts = pts.concat([[0, Y0 - 1.4, 0], [WIDTH, Y0 - 1.4, 0]]);
+  return bounds(new Camera({ yaw, pitch, scale: SCALE }), pts);
 }
 
 /** Does a convex polygon (screen px) overlap an axis-aligned rect {x, y, w, h}? */

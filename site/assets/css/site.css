@@ -198,6 +198,14 @@ html:not(.js) .deck { position: static; padding: 28px 0 40px; }
 .kb-model .key.down .top { fill: var(--plate-lit); stroke: var(--hi); }
 .kb-model .key.down .body { stroke: #bdbdbd; }
 .kb-model .key.down .lg { fill: var(--hi); }
+/* The typewriter (typewriter.js): round keys on stems, carriage, paper. */
+.kb-model .key .stem { fill: var(--plate); stroke: var(--mid); stroke-width: 1; }
+.kb-model .tw .fan { fill: #222; stroke: var(--mid); stroke-width: 1; }
+.kb-model .tw .fan-bars, .kb-model .tw .spool-rings, .kb-model .tw .knob-ring { stroke: var(--mid); stroke-width: 1; }
+.kb-model .tw .ribbon { stroke: var(--led, var(--sw)); stroke-width: 1.6; }
+.kb-model .tw .paper { fill: #303030; stroke: var(--edge); stroke-width: 1.2; }
+.kb-model .tw .ink text { fill: var(--text); font-family: var(--mono); font-weight: 500; }
+.kb-model .tw .badge { letter-spacing: -0.02em; }
 
 /* HUD: technical-drawing furniture in the corners. */
 .hud { position: absolute; z-index: 3; margin: 0; font: 500 11px/1.5 var(--mono); letter-spacing: 0.04em; color: var(--text-3); text-transform: uppercase; }
@@ -214,6 +222,7 @@ html:not(.js) .deck { position: static; padding: 28px 0 40px; }
 .titleblock th, .titleblock td { border: var(--hair) solid var(--lo); padding: 3px 8px; text-align: left; font-weight: 500; }
 .titleblock th { color: var(--text-3); }
 .titleblock td { color: var(--text); text-transform: none; }
+.titleblock td[data-tb="name"] { width: calc(var(--tb-name, 10) * (1ch + 0.04em) + 18px); }
 .stage-hint {
   position: absolute; left: max(20px, calc((100% - var(--wrap)) / 2)); bottom: clamp(8px, 3%, 24px); z-index: 3;
   font: 500 12px/1 var(--mono); color: var(--text-2); letter-spacing: 0.04em; pointer-events: none;
@@ -227,6 +236,14 @@ html:not(.js) .deck { position: static; padding: 28px 0 40px; }
 .hud-orbit { right: max(20px, calc((100% - var(--wrap)) / 2)); bottom: calc(clamp(8px, 3%, 24px) + 84px); display: flex; gap: 6px; text-transform: none; }
 .hud-orbit button { font: 500 11px/1 var(--mono); color: var(--text-2); background: color-mix(in srgb, var(--bg) 82%, transparent); border: var(--hair) solid var(--lo); border-radius: 7px; min-width: 30px; height: 28px; padding: 0 8px; cursor: pointer; }
 .hud-orbit button:hover { color: var(--text); border-color: var(--edge); }
+/* Short desktop windows: the corner furniture packs down, so the keyboard
+   keeps the height. The title block keeps its first row, the readout runs
+   two pairs to a row. */
+@media (min-width: 761px) and (max-height: 760px) {
+  .titleblock tr + tr { display: none; }
+  .hud-orbit { bottom: calc(clamp(8px, 3%, 24px) + 34px); }
+  .hud-bl { grid-template-columns: repeat(4, auto); }
+}
 @media (max-width: 760px) {
   .hero-copy { padding-top: 28px; }
   .hero-copy > * { max-width: none; }
@@ -237,6 +254,40 @@ html:not(.js) .deck { position: static; padding: 28px 0 40px; }
   /* Beside the orbit buttons, under the keyboard: the top belongs to the headline. */
   .hud-tr { top: auto; bottom: 8px; left: 12px; right: auto; }
 }
+
+/* The typing line over the play view (typeline.js). main.js sets its top
+   and --caret-x; it slides in from the right once the play view lands. */
+.typeline {
+  --tl-size: clamp(21px, min(2.6vw, 4vh), 34px);
+  position: absolute; left: 0; right: 0; top: var(--tl-top, 16px); z-index: 3;
+  height: calc(var(--tl-size) * 1.5); overflow: hidden; pointer-events: none; user-select: none; -webkit-user-select: none;
+  font: 400 var(--tl-size)/1.5 var(--mono); letter-spacing: 0; white-space: pre;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 calc(var(--caret-x, 35%) * 0.62), #000 calc(100% - max(48px, 14%)), transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 calc(var(--caret-x, 35%) * 0.62), #000 calc(100% - max(48px, 14%)), transparent);
+  opacity: 0; visibility: hidden; translate: calc(100% - var(--caret-x, 35%)) 0;
+  transition: translate 420ms cubic-bezier(0.5, 0, 0.75, 0), opacity 300ms, visibility 0s 420ms;
+}
+.typeline.on { opacity: 1; visibility: visible; translate: 0 0; transition: translate 620ms cubic-bezier(0.16, 1, 0.3, 1), opacity 260ms; }
+.tl-track { position: absolute; inset: 0; will-change: transform; }
+.tl-done, .tl-next { position: absolute; top: 0; }
+.tl-done { right: calc(100% - var(--caret-x, 35%)); color: var(--text); }
+.tl-next { left: var(--caret-x, 35%); color: color-mix(in srgb, var(--text) 40%, var(--bg)); }
+/* A wrong key: the letter it wants turns red (a tint too, so a space shows). */
+.tl-cur { border-radius: 3px; transition: color 160ms, background-color 160ms; }
+.typeline.miss .tl-cur { color: #ff6b6b; background: rgb(255 107 107 / 0.2); transition: none; }
+.tl-caret {
+  position: absolute; left: calc(var(--caret-x, 35%) - 1px); top: 50%; width: 2px; height: 1.15em;
+  translate: 0 -50%; border-radius: 1px; background: var(--sw);
+}
+/* It blinks only when idle, and only while the line is out and in view. */
+@media (prefers-reduced-motion: no-preference) {
+  .typeline.on.live:not(.typing) .tl-caret { animation: tl-blink 1.1s ease-in-out infinite; }
+}
+@keyframes tl-blink { 0%, 40% { opacity: 1; } 55%, 85% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .typeline, .typeline.on { translate: none; transition: none; }
+}
+@media (min-width: 761px) { .typeline { --tl-size: clamp(24px, min(2.6vw, 4vh), 34px); } }
 
 /* Bridge status (stage corner and nav). */
 .bridge { display: flex; align-items: center; gap: 8px; font: 500 11.5px/1.3 var(--mono); color: var(--text-2); padding: 7px 12px 7px 10px; border: var(--hair) solid var(--lo); border-radius: 999px; background: color-mix(in srgb, var(--bg) 82%, transparent); }

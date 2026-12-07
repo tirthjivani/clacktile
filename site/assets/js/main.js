@@ -3,10 +3,12 @@
 
 import * as audio from "./audio.js";
 import { Keyboard3D, outlineAt } from "./keyboard.js";
+import { TYPEWRITER_KEYS } from "./typewriter.js";
 import { bridge } from "./bridge.js";
 import { codeFromKey, drawnCode, keyInfo } from "./layout.js";
 import { Camera, ISO_PITCH, block, roundRect, projectRing, pathOf, lineOf, bounds } from "./iso.js";
 import { reveal, drawn, added, finish } from "./reveal.js";
+import { typeline } from "./typeline.js";
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
@@ -56,16 +58,20 @@ const PRESETS = $$("[data-pick]").map((b) => ({
   kind: ($(`.card[data-id="${b.dataset.pick}"] .kind`) || {}).textContent || "",
 }));
 const presetById = (id) => PRESETS.find((p) => p.id === id) || PRESETS[0];
+// The title block keeps one width whichever switch it names.
+$(".titleblock").style.setProperty("--tb-name", Math.max(...PRESETS.map((p) => p.name.length)));
 
 // ---------- Keyboard ----------
 const stage = $("[data-stage]");
 const hero = $(".hero"), pin = $(".hero-pin"), copy = $(".hero-copy"), deck = $(".deck"), nav = $(".nav");
+const lineEl = $("[data-typeline]"), line = typeline(lineEl, { reduced });
 // The hero shows the keyboard in true isometric beside the headline.
-// Scrolling turns it to face you, tilted up for typing, with the sound
-// controls under it. Narrow screens look at it more from the front.
+// Scrolling turns it square on, as you see your own keyboard from your
+// chair, with a line to type above it and the sound controls under it.
+// Narrow screens start more from the front.
 const POSE = {
   hero: [{ yaw: -45, pitch: ISO_PITCH }, { yaw: -14, pitch: 54 }],
-  play: [{ yaw: -24, pitch: 56 }, { yaw: -6, pitch: 70 }],
+  play: [{ yaw: 0, pitch: 58 }, { yaw: 0, pitch: 58 }],
 };
 // While the hero is pinned, this share of its height in scroll turns the
 // keyboard into the play view, and this much more holds it there.
@@ -75,6 +81,7 @@ const RANGE = 0.46, HOLD = 0.08;
 let scrub = !reduced;
 let geo = null; // measured by measure()
 let kb = null;
+let lastTyped = null; // the drawn key that last typed on the line
 
 // Lays the hero out for the current window: the two framings, where the
 // deck sits, and how far the scroll runs.
@@ -110,22 +117,35 @@ function measure() {
       .concat($$(".hud-orbit, .titleblock", stage).filter((n) => n.offsetParent).map((n) => pad(n.getBoundingClientRect(), st.top, 8)));
   }
 
-  // Play framing: the keyboard, the drawing's furniture, then the deck,
-  // centred together in the pinned frame.
+  // Play framing: the typing line, the keyboard, the drawing's furniture,
+  // then the deck, centred together in the pinned frame.
   lifts = $$(".hud-bl, .titleblock, .hud-orbit, .stage-hint" + (narrow ? ", .hud-tr" : ""), stage);
   const shown = lifts.filter((n) => n.offsetParent);
   const hudTop = Math.min(...shown.map((n) => n.offsetTop)), hudBottom = Math.max(...shown.map((n) => n.offsetTop + n.offsetHeight));
   const hudH = shown.length ? hudBottom - hudTop : 0;
   const pose = POSE.play[narrow ? 1 : 0], ob = outlineAt(pose.yaw, pose.pitch);
-  // Narrow, the buttons sit right under the keyboard, in line with the
-  // dimension label on the ground: leave that room too, as a share of h.
-  const under = narrow ? (outlineAt(pose.yaw, pose.pitch, true).y1 - ob.y1) / ob.h : 0;
-  const deckH = deck.offsetHeight, gap = narrow ? 12 : 18, edge = narrow ? 12 : 28;
+  // The dimension line and its label lie on the ground in front, square
+  // on: leave that room too, as a share of h.
+  const under = (outlineAt(pose.yaw, pose.pitch, true).y1 - ob.y1) / ob.h;
+  // The typing line sits clear above the construction line behind it.
+  const above = (ob.y0 - outlineAt(pose.yaw, pose.pitch, false, true).y0) / ob.h;
+  // Short windows give the machine the height: smaller margins and gaps.
+  const deckH = deck.offsetHeight, gap = narrow ? 12 : Math.round(clamp(H * 0.025, 12, 18)), edge = narrow ? 12 : Math.round(clamp(H * 0.035, 14, 28));
+  // The typing line: its caret a third of the way into the page's column.
+  const lineH = lineEl.offsetHeight, lineGap = narrow ? 8 : Math.round(Math.min(22, H * 0.02));
+  const colW = Math.min(W - 40, 1180), caretX = Math.round((W - colW) / 2 + colW * (narrow ? 0.3 : 0.36));
+  lineEl.style.setProperty("--caret-x", caretX + "px");
+  const band = lineH + lineGap;
   let w = Math.min(W - (narrow ? 24 : 64), 1180), h = w * ob.h / ob.w;
   // Large, with room to breathe: at most about three fifths of the frame.
-  const maxH = Math.min(H * 0.62, (H - edge * 2 - gap * 2 - hudH - deckH) / (1 + under));
+  const maxH = Math.min(H * 0.62, (H - edge * 2 - band - gap * 2 - hudH - deckH) / (1 + under + above));
   if (h > maxH) { h = Math.max(40, maxH); w = h * ob.w / ob.h; }
-  const y = Math.max(edge, (H - (h * (1 + under) + gap + hudH + gap + deckH)) / 2);
+  // Centred on desktop. Phones are short of width, not height: the stack
+  // hangs just under the nav rather than floating in the middle.
+  const spare = H - (band + h * (1 + under + above) + gap + hudH + gap + deckH);
+  const top = narrow ? edge + clamp(spare * 0.15, 0, 28) : Math.max(edge, spare / 2);
+  const y = top + band + h * above;
+  lineEl.style.setProperty("--tl-top", Math.round(top) + "px");
   const deckTop = Math.round(y + h * (1 + under) + gap + hudH + gap);
   deck.style.top = deckTop + "px";
   deck.style.bottom = "auto";
@@ -165,6 +185,9 @@ function update(t) {
     for (const n of lifts) n.style.transform = lift;
     for (const n of fades) { n.style.opacity = fade; n.style.visibility = +fade > 0.02 ? "" : "hidden"; }
     kb.setProgress(p);
+    // The typing line comes in once the view has landed, and leaves early.
+    if (p >= 0.98) line.show(true);
+    else if (p < 0.85) line.show(false);
   }
   kb.flush(t);
 }
@@ -177,6 +200,10 @@ kb = new Keyboard3D($("[data-kb]"), {
   onKey: (code, dir) => {
     hideHint();
     audio.press(code, dir);
+    // A key clicked on the drawing types on the line too; a press a scroll
+    // took back is taken back there as well.
+    if (dir === "down") lastTyped = line.key(code) ? code : null;
+    else if (dir === "cancel" && lastTyped === code && code !== "Backspace") { line.back(); lastTyped = null; }
   },
 });
 update();
@@ -202,6 +229,8 @@ deck.addEventListener("focusin", (e) => { if (scrub && lastP < 1 && e.target.mat
 let stageVisible = false;
 new IntersectionObserver((entries) => {
   for (const e of entries) stageVisible = e.isIntersecting && e.intersectionRatio > 0.15;
+  // The caret blinks only while it can be seen.
+  lineEl.classList.toggle("live", stageVisible);
 }, { threshold: [0, 0.15, 0.4] }).observe(stage);
 
 // Entrance once the keyboard is on screen, then a silent "clacktile" typed on
@@ -290,7 +319,7 @@ window.addEventListener("keydown", (e) => {
   if (e.metaKey && !/^(Meta|Shift|Alt|Control|CapsLock|Fn)/.test(code)) {
     hideHint();
     audio.press(code, "down");
-    if (d) kb.down(d, "key");
+    if (d) kb.down(d, "key", { print: false });
     setTimeout(() => { audio.press(code, "up"); if (d) kb.up(d, "key"); }, 80);
     return;
   }
@@ -298,7 +327,17 @@ window.addEventListener("keydown", (e) => {
   held.add(code);
   hideHint();
   audio.press(code, "down");
-  if (d) kb.down(d, "key");
+  // The line takes printable keys (and Backspace), never shortcuts, and
+  // only while it can be seen.
+  if (bare && stageVisible) {
+    if (code === "Backspace") line.char("Backspace");
+    // One character typed is one step. A dead key (an accent waiting for its
+    // letter) or an unknown key is still a printable key: go by its code.
+    else if (e.key && [...e.key].length === 1) line.char(e.key);
+    else line.key(code);
+  }
+  // A Ctrl or Alt shortcut moves the key but prints nothing on the typewriter.
+  if (d) kb.down(d, "key", { print: bare });
 });
 
 window.addEventListener("keyup", (e) => {
@@ -329,6 +368,7 @@ typebox.addEventListener("input", (e) => {
   if (!code) return;
   hideHint();
   audio.press(code, "down");
+  if (stageVisible) line.char(code === "Backspace" ? "Backspace" : e.data ? e.data.slice(-1) : "");
   const d = drawnCode(code);
   if (d) kb.down(d, "key");
   setTimeout(() => { audio.press(code, "up"); if (d) kb.up(d, "key"); }, 80);
@@ -385,7 +425,16 @@ function syncSelection(id) {
   $('[data-tb="kind"]').textContent = p.kind;
   document.documentElement.style.setProperty("--sw", p.color);
   kb.setColor(p.color);
+  // The Typewriter switch brings its own machine onto the stage. The first
+  // pick of the page shows it at once; later picks crossfade.
+  const machine = id === "typewriter" ? "typewriter" : "keyboard";
+  kb.setModel(machine, { instant: !synced });
+  synced = true;
+  $('[data-tb="fig"]').textContent = FIG[machine];
+  $("[data-machine]").textContent = machine;
 }
+let synced = false;
+const FIG = { keyboard: "01 · Clacktile ANSI, 78 keys", typewriter: `01 · Typewriter, ${TYPEWRITER_KEYS} keys` };
 
 function choose(id, audition = true) {
   audio.ensureContext();
@@ -755,4 +804,4 @@ reveal($$(".cap-fig, .wave, [data-stack], [data-link-fig]"), { draw: true });
 reveal($$(".feature-grid svg, .closer-mark"), { draw: true, inMarkup: true });
 
 // Hook for automated checks (no effect on the page).
-window.__clacktile = { audio, kb, bridge, get stageVisible() { return stageVisible; } };
+window.__clacktile = { audio, kb, bridge, line, get stageVisible() { return stageVisible; } };

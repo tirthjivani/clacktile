@@ -84,7 +84,7 @@ addEventListener("load", () => { if (!document.querySelector(".kb-model")) docum
  <div class="hero-pin">
   <div class="stage" id="play" data-stage>
     <div class="kb-mount" data-kb></div>
-    <p class="sr-only" id="stage-help">A playable drawing of a keyboard. Type, or click and drag across the keys, to hear the selected switch. Drag the background to turn or tilt it. Double-click to reset.</p>
+    <p class="sr-only" id="stage-help">A playable drawing of a <span data-machine>keyboard</span>. Type, or click and drag across the keys, to hear the selected switch. Drag the background to turn or tilt it. Double-click to reset.</p>
 
     <div class="hud hud-tr">
       <div class="bridge" data-bridge hidden>
@@ -103,18 +103,23 @@ addEventListener("load", () => { if (!document.querySelector(".kb-model")) docum
     <table class="hud hud-br titleblock" aria-hidden="true">
       <tr><th>Switch</th><td data-tb="name">Creamy</td><th>Kind</th><td data-tb="kind">Linear</td></tr>
       <tr><th>Engine</th><td>~1.3 ms</td><th>Scale</th><td>1u = 19.05 mm</td></tr>
-      <tr><th>Fig.</th><td colspan="3">01 · Clacktile ANSI, 78 keys</td></tr>
+      <tr><th>Fig.</th><td colspan="3" data-tb="fig">01 · Clacktile ANSI, 78 keys</td></tr>
     </table>
 
     <div class="hud hud-orbit" role="group" aria-label="Turn the drawing">
-      <button type="button" data-orbit="-1" aria-label="Turn the keyboard left">◀</button>
+      <button type="button" data-orbit="-1" aria-label="Turn the drawing left">◀</button>
       <button type="button" data-orbit="0" aria-label="Reset the view">Reset</button>
-      <button type="button" data-orbit="1" aria-label="Turn the keyboard right">▶</button>
+      <button type="button" data-orbit="1" aria-label="Turn the drawing right">▶</button>
       <button type="button" data-tilt="1" aria-label="Tilt up">▲</button>
       <button type="button" data-tilt="-1" aria-label="Tilt down">▼</button>
     </div>
 
     <p class="stage-hint" data-hint aria-hidden="true">Type or click a key · drag to turn</p>
+  </div>
+
+  <div class="typeline" data-typeline aria-hidden="true">
+    <div class="tl-track" data-tl-track><span class="tl-done" data-tl-done></span><span class="tl-next" data-tl-next></span></div>
+    <span class="tl-caret"></span>
   </div>
 
   <div class="wrap deck" role="group" aria-label="Sound controls">
