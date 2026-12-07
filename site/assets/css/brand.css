@@ -1,0 +1,141 @@
+/* Clacktile brand page. Builds on site.css tokens. */
+
+.brand-page svg path { vector-effect: non-scaling-stroke; fill: none; stroke-linejoin: round; stroke-linecap: round; }
+.brand-page .grid { stroke: var(--grid); stroke-width: 1; }
+.brand-page .grid.major { stroke: var(--grid-major); }
+.brand-page .guide { stroke: var(--mid); stroke-width: 1; stroke-dasharray: 5 6; }
+.brand-page .dimline { stroke: var(--edge); stroke-width: 1; }
+.brand-page .dimtext { fill: var(--text-3); font: 500 11px var(--mono); letter-spacing: 0.05em; text-transform: uppercase; }
+.brand-page .dimtext.lit { fill: var(--hi); }
+.brand-page .dot { fill: var(--hi); }
+.brand-page .curve { stroke: var(--hi); stroke-width: 1.4; }
+
+/* The mark wherever it is drawn live. */
+.brand-page .m-body { fill: var(--plate); stroke: var(--hi); stroke-width: 1.6; }
+.brand-page .m-top { fill: var(--plate-lit); stroke: var(--hi); stroke-width: 1.6; }
+.brand-page .m-line { stroke: var(--hi); stroke-width: 1.4; }
+.brand-page .m-dish { stroke: var(--hi); stroke-width: 1.2; stroke-opacity: 0.45; }
+.brand-page .light .m-body { fill: #f4f4f4; stroke: #1c1c1c; }
+.brand-page .light .m-top { fill: #e6e6e6; stroke: #1c1c1c; }
+.brand-page .light .m-line, .brand-page .light .m-dish { stroke: #1c1c1c; }
+
+/* Generic figure faces. */
+.brand-page .f-body { fill: var(--plate); stroke: var(--edge); stroke-width: 1.2; }
+.brand-page .f-top { fill: var(--plate-2); stroke: var(--edge); stroke-width: 1.2; }
+.brand-page .f-top.lit { fill: var(--plate-lit); stroke: var(--hi); }
+.brand-page .f-ridge { stroke: var(--mid); stroke-width: 1.1; }
+.brand-page .f-dish { stroke: var(--lo); stroke-width: 1.1; }
+.brand-page svg path.f-shadow { fill: url(#an-hatch); stroke: none; }
+
+/* Hero */
+.b-hero { position: relative; padding: clamp(40px, 7vw, 96px) 0 clamp(48px, 7vw, 96px); overflow: hidden; }
+.b-hero-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: clamp(24px, 4vw, 56px); align-items: center; }
+.b-hero-copy { display: grid; gap: 22px; }
+.b-hero-fig { margin: 0; }
+.b-hero-fig svg { width: 100%; height: auto; overflow: visible; }
+@media (max-width: 900px) { .b-hero-grid { grid-template-columns: 1fr; } }
+
+/* Principles */
+.principles { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: var(--hair) solid var(--rule); counter-reset: p; }
+.principles li { counter-increment: p; display: grid; gap: 10px; align-content: start; padding: 24px 22px 28px 0; }
+.principles li + li { padding-left: 22px; border-left: var(--hair) dashed var(--lo); }
+.principles li::before { content: counter(p, decimal-leading-zero); font: 500 11px var(--mono); color: var(--text-3); }
+.principles b { font-size: 19px; letter-spacing: -0.02em; font-weight: 600; }
+.principles span { color: var(--text-2); font-size: 14.5px; line-height: 1.55; }
+@media (max-width: 900px) {
+  .principles { grid-template-columns: 1fr 1fr; }
+  .principles li:nth-child(3) { padding-left: 0; border-left: 0; }
+}
+
+/* Mark */
+.mark-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; background: var(--rule); border: var(--hair) solid var(--rule); border-radius: 14px; overflow: hidden; }
+.mark-tile { margin: 0; display: grid; grid-template-rows: 1fr auto; place-items: center; gap: 12px; aspect-ratio: 1 / 1; padding: 22px; background: var(--bg); }
+.mark-tile.light { background: #f4f4f2; }
+.mark-tile.light figcaption { color: #6a6a6a; }
+.mark-tile svg { width: min(150px, 70%); height: auto; overflow: visible; }
+.mark-tile figcaption { font: 500 11px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-3); align-self: end; }
+.mark-press { appearance: none; background: none; border: 0; padding: 10px; cursor: pointer; display: grid; place-items: center; width: 100%; border-radius: 12px; }
+.lockup { display: flex; align-items: center; gap: 12px; }
+/* Shown at the sizes they are used at: scaled up, their heavier small-size strokes would look bold. */
+.tile-sizes { display: flex; align-items: flex-end; gap: 20px; }
+.lockup svg { width: 40px; }
+.lockup .wordmark { font-size: 30px; }
+.rules { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px; margin-top: 32px; }
+.rules p { color: var(--text-2); font-size: 14.5px; margin-top: 8px; line-height: 1.55; }
+@media (max-width: 900px) { .mark-grid, .rules { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 480px) { .mark-grid { grid-template-columns: minmax(0, 1fr); } .mark-tile { aspect-ratio: 4 / 3; } }
+.lockup .wordmark { font-size: clamp(20px, 6vw, 30px); }
+.lockup { flex-wrap: wrap; justify-content: center; }
+
+/* Line */
+.roles { display: grid; border-top: var(--hair) solid var(--rule); margin-bottom: 40px; }
+.role { display: grid; grid-template-columns: minmax(120px, 240px) 120px 70px 1fr; gap: 18px; align-items: center; padding: 14px 0; border-bottom: var(--hair) solid var(--rule); }
+.role svg { width: 100%; height: 24px; }
+.role svg path { stroke-width: 1.4; }
+.role b { font-weight: 600; }
+.role code { justify-self: start; }
+.role span { color: var(--text-2); font-size: 14.5px; }
+@media (max-width: 760px) { .role { grid-template-columns: 90px auto 1fr; } .role span { grid-column: 1 / -1; } }
+.line-specs, .motion-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
+.motion-grid { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); align-items: start; }
+.spec-fig { margin: 0; display: grid; gap: 14px; padding: 20px; border: var(--hair) solid var(--rule); border-radius: 14px; }
+.spec-fig svg { width: 100%; height: auto; aspect-ratio: 1.6 / 1; overflow: visible; }
+.spec-fig figcaption { color: var(--text-2); font-size: 14px; line-height: 1.55; }
+.spec-fig figcaption b { color: var(--text); }
+.brand-page .cell { fill: none; stroke: var(--lo); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.brand-page .cellk { fill: var(--text-3); font: 500 9.5px var(--mono); letter-spacing: 0.05em; }
+.brand-page .cellv { fill: var(--text); font: 500 9.5px var(--mono); }
+@media (max-width: 1100px) { .line-specs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 900px) { .line-specs, .motion-grid { grid-template-columns: 1fr; } }
+
+/* Colour */
+.swatches { display: grid; gap: 20px; margin-bottom: 18px; }
+/* Both rows share one column grid, so greys and stems line up. */
+.sw-row { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 10px; }
+.sw-row figure { margin: 0; display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.sw-row figcaption b { overflow-wrap: anywhere; }
+.sw-row i { display: block; aspect-ratio: 1.3 / 1; background: var(--c); border: var(--hair) solid var(--rule); border-radius: 10px; }
+.sw-row.stems i { aspect-ratio: 1 / 1; border-radius: 50%; width: 28px; }
+.sw-row figcaption { display: grid; gap: 2px; font-size: 13.5px; }
+.sw-row figcaption code { background: none; border: 0; padding: 0; color: var(--text-2); font-size: 11.5px; }
+.sw-row figcaption span { color: var(--text-3); font-size: 12px; }
+/* Five columns: neither row of 7 or 9 leaves one swatch alone on a line. */
+@media (max-width: 900px) { .sw-row { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .sw-row { gap: 8px; } .sw-row figcaption { font-size: 12px; } .sw-row figcaption code { font-size: 10.5px; } .sw-row figcaption span { font-size: 11px; } }
+
+/* Type */
+.type-specimens { display: grid; border-top: var(--hair) solid var(--rule); }
+.specimen { display: grid; gap: 10px; padding: 26px 0; border-bottom: var(--hair) solid var(--rule); }
+.spec-meta { font: 500 11px var(--mono); text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-3); }
+.spec-display { font: 600 clamp(40px, 6vw, 84px)/0.95 var(--sans); letter-spacing: -0.055em; }
+.spec-body { font-size: 19px; color: var(--text-2); max-width: 60ch; line-height: 1.55; }
+.spec-label { font: 500 12px var(--mono); text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-2); }
+.spec-word { font: 600 clamp(40px, 6vw, 80px)/1 var(--sans); letter-spacing: -0.045em; }
+
+/* Motion */
+.specs { margin: 0; display: grid; border-top: var(--hair) solid var(--rule); }
+.specs div { display: grid; grid-template-columns: 100px 1fr; gap: 14px; padding: 13px 0; border-bottom: var(--hair) solid var(--rule); }
+.specs dt { font: 500 11px/1.9 var(--mono); text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-3); }
+.specs dd { margin: 0; color: var(--text-2); font-size: 14.5px; line-height: 1.5; }
+
+/* Voice */
+.voice-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+.voice { padding: 22px; border: var(--hair) solid var(--rule); border-radius: 14px; }
+.voice.do { border-color: var(--edge); }
+.voice.dont { border-style: dashed; }
+.voice h3 { font: 500 11px var(--mono); text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-3); margin-bottom: 12px; }
+.voice ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 12px; }
+.voice li { font-size: 17px; letter-spacing: -0.01em; }
+.voice.dont li { color: var(--text-3); text-decoration: line-through; text-decoration-color: var(--mid); }
+@media (max-width: 760px) { .voice-grid { grid-template-columns: 1fr; } }
+
+/* Annotation text: 11 rendered px in every figure, whatever its scale.
+   brand.js keeps --k (rendered px per viewBox unit) up to date. */
+.brand-page [data-fig] .dimtext { font-size: calc(11px / var(--k, 1)); }
+.brand-page [data-fig] .cellk, .brand-page [data-fig] .cellv { font-size: calc(10px / var(--k, 1)); }
+.press-btn { appearance: none; background: none; border: 0; padding: 0; width: 100%; cursor: pointer; border-radius: 10px; }
+
+@media (max-width: 560px) {
+  .principles, .rules { grid-template-columns: minmax(0, 1fr); }
+  .principles li, .principles li + li { padding-left: 0; border-left: 0; border-top: var(--hair) dashed var(--lo); }
+}

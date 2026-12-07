@@ -1,2 +1,3 @@
 build-sounds.sh
 .vercelignore
+tools/
