@@ -167,6 +167,7 @@ function measure() {
 let lifts = [], fades = [];
 
 let lastP = -1, scrollRaf = 0;
+let lineOn = true; // false while the typewriter is on the stage
 // Scroll position to framing. Runs once per frame at most.
 function update(t) {
   scrollRaf = 0;
@@ -186,8 +187,9 @@ function update(t) {
     for (const n of fades) { n.style.opacity = fade; n.style.visibility = +fade > 0.02 ? "" : "hidden"; }
     kb.setProgress(p);
     // The typing line comes in once the view has landed, and leaves early.
-    if (p >= 0.98) line.show(true);
-    else if (p < 0.85) line.show(false);
+    // The typewriter has its paper instead, so it never shows there.
+    if (p >= 0.98 && lineOn) line.show(true);
+    else if (p < 0.85 || !lineOn) line.show(false);
   }
   kb.flush(t);
 }
@@ -430,6 +432,8 @@ function syncSelection(id) {
   const machine = id === "typewriter" ? "typewriter" : "keyboard";
   kb.setModel(machine, { instant: !synced });
   synced = true;
+  lineOn = machine === "keyboard";
+  line.show(lineOn && lastP >= 0.98);
   $('[data-tb="fig"]').textContent = FIG[machine];
   $("[data-machine]").textContent = machine;
 }
