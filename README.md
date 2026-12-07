@@ -86,12 +86,27 @@ permission for this:
 Clacktile does not record, store or send anything you type. It only uses each
 key's code to pick a sound, and only while the event is being handled.
 
+The only request Clacktile makes over the network is the daily update check
+(see [Updates](#updates)). It also listens on **127.0.0.1** (port 41917, or
+41918/41919 if that one is taken). That address only exists inside your Mac,
+so nothing on the network can ever reach it. It is there so the
+[Clacktile website](https://clacktile.tirthjivani.in) can ask the app to stay
+quiet while the site is open and in focus (it plays the same sounds itself);
+otherwise every key would sound twice. It answers only that website (and `localhost` previews), it
+can only be asked for silence of at most 5 seconds at a time (renewed each
+second while the page is open and focused), and it never receives what you
+type. To turn it off:
+`defaults write dev.clacktile.Clacktile webBridge -bool false`, then quit and
+reopen Clacktile.
+
 ## Using Clacktile
 
 Click the keyboard icon in the menu bar. The menu has only what you need:
 
 - **Clacktile · On · Creamy**: the header shows whether sounds are on and
-  which sound is playing.
+  which sound is playing. While the Clacktile website is open and in focus
+  it reads *On · Quiet while the website plays* (the page makes the sound;
+  the app picks up again within 2.5 s of the page closing or losing focus).
 - **Sounds On** (⌘E): when off, the audio unit and the keyboard tap both stop,
   so Clacktile uses no CPU.
 - **Volume**: drag to change it live. When you let go, it plays one test
@@ -167,10 +182,12 @@ These are read at launch; quit and reopen Clacktile after changing them.
 | `voicing.keyUpSounds` | true | play the softer release sound when a key comes up |
 | `playOnRepeat` | false | click for every auto-repeat while a key is held |
 | `bufferFrames` | 64 | audio buffer: 64, 128, 256 or 512 frames (64 ≈ 1.3 ms at 48 kHz) |
+| `webBridge` | true | listen on 127.0.0.1 so the Clacktile website can keep the app quiet while its own keyboard plays; false = never listen |
 
 ```sh
 defaults write dev.clacktile.Clacktile voicing.stereoWidth -float 0.8
 defaults write dev.clacktile.Clacktile playOnRepeat -bool true
+defaults write dev.clacktile.Clacktile webBridge -bool false
 ```
 
 ### Built-in sounds
@@ -296,7 +313,11 @@ It exits with a non-zero status if any check fails. The self-test also feeds
 the pack loader deliberately broken packs (absurd sample rates, garbage
 samples, symlinks out of the folder, huge slice times, a corrupt `.ogg`) and
 checks the mixer never plays a key press against the wrong sound after a
-sound switch.
+sound switch. It also drives the website quiet bridge with every kind of
+request it must accept or refuse (foreign origins, DNS-rebinding Host
+headers, oversized or malformed requests, every partial-input cut point) and
+then talks to a real loopback server over plain sockets, including a
+connection flood that must not grow its memory.
 
 `--update-test` builds throwaway app bundles, signs them with a key pair made
 on the spot, and runs the real updater against them over `file://` and a
@@ -320,7 +341,8 @@ update-signing key, and moving to a paid Developer ID with notarization.
 ```
 Sources/ClacktileDSP     C real-time mixer (lock-free queues, voices, limiter)
 Sources/ClacktileCore    audio engine, sound synth, packs, keyboard input, settings,
-                        Update/ (feed, Ed25519 verification, bundle swap)
+                        Update/ (feed, Ed25519 verification, bundle swap),
+                        Web/ (127.0.0.1 listener: the website's "stay quiet" requests)
 Sources/Clacktile        the menu-bar app (AppKit)
 Sources/clacktile-bench  self-test and benchmark tool
 Resources/Info.plist    bundle metadata (LSUIElement menu-bar app)
@@ -328,6 +350,9 @@ VERSION                 marketing version (build number = git commit count)
 scripts/                build-app.sh, release.sh, sign-update.swift,
                         generate-update-key.sh, export-update-key.sh, make-icon.swift
 docs/                   ARCHITECTURE.md, SOUND_PACKS.md, RELEASING.md
+site/                   the website (static; Vercel deploys it): index.html, brand.html,
+                        assets/js (iso.js projection, keyboard.js drawing, audio.js, bridge.js),
+                        build-sounds.sh, tools/ (brand assets and share image, not deployed)
 ```
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design in detail.

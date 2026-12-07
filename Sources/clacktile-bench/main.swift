@@ -591,6 +591,10 @@ func selftest() {
         engine.trigger(keyCode: 0, direction: .down, queue: KC_QUEUE_INPUT)
         check(engine.stats().triggers_dropped_queue_full == 0, "trigger on a stopped engine is ignored")
     }
+
+    // Website quiet bridge: protocol rules (pure) and a live loopback server
+    // (WebBridgeTest.swift). Plays nothing, starts no process.
+    webBridgeSelftest()
 }
 
 /// 16-bit mono PCM WAV with a decaying sine burst.

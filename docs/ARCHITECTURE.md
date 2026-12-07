@@ -23,6 +23,8 @@ The `.app` is assembled by `scripts/build-app.sh`.
 HID ──► CGEventTap (listen-only, kCGHIDEventTap, dedicated thread, QoS userInteractive)
           │  KeyboardMonitor callback: keyCode, down/up, isRepeat
           ▼
+        TapGate.shouldPlay(isRepeat:)                   ← enabled · not quiet · repeat rule
+          ▼
         AudioEngine.trigger(keyCode:direction:queue:)   ← on the tap thread
           │  table lookup → pick variant (xorshift) → gain/pan/rate jitter
           ▼
@@ -41,6 +43,16 @@ menu says so when a Bluetooth device is the output.
 
 The audio unit runs **continuously** while sounds are enabled (starting an AU on
 key press costs tens of ms). It is stopped when the user disables sounds.
+
+`TapGate` (app target) is the only state the tap thread reads besides the
+engine: one word holding three flags behind an uncontended `os_unfair_lock`
+(one lock, one load, one mask compare per event). *enabled* and
+*play-on-repeat* mirror the settings; *quiet* is set while the Clacktile
+website asks for silence (see `Sources/ClacktileCore/Web` below). Quiet is a
+separate bit so the user's switch and the website's few-second hold never
+overwrite each other: `set(enabled:playOnRepeat:)` preserves it and
+`setQuiet(_:)` touches only it. The main thread writes it only when a quiet
+window starts or ends, never per heartbeat.
 
 ## Memory model
 
@@ -300,9 +312,112 @@ Kaiser-windowed sinc) lives in `Audio/Resampler.swift` and is also used by Packs
 `enabled`, `source: SoundSource`, `volume` (0...1, default 0.7). Hidden
 (read at launch, `defaults write dev.clacktile.Clacktile <key>`): `voicing.*`
 (stereo width, pitch and volume variation 0.5 each, key-up sounds on),
-`playOnRepeat` (false), `bufferFrames` (64/128/256/512, default 64). A
+`playOnRepeat` (false), `bufferFrames` (64/128/256/512, default 64),
+`webBridge` (true; false = never listen for the website). A
 one-time migration (`settingsVersion` 2) deletes the values the old Sound and
 Latency submenus saved and maps a removed built-in id to the default.
+
+### `Sources/ClacktileCore/Web` — website quiet bridge
+`WebBridge.swift` (pure protocol), `WebBridgeServer.swift` (NWListener).
+
+The website (https://clacktile.tirthjivani.in) has a playable keyboard with
+the same sounds. With the app running, each keystroke on that page would
+sound twice, so while the page is visible and focused it sends heartbeats to
+the app over loopback HTTP and the app stays silent while they arrive. The
+other side is `site/assets/js/bridge.js`.
+
+Protocol (HTTP/1.1, one request per connection, `Connection: close`):
+* Ports 41917, 41918, 41919, tried in order by both sides.
+* `GET /v1/hello` -> 200 `{"app":"clacktile","api":1,"version":"<v>","quiet":<bool>}`.
+* `POST /v1/quiet?ms=N` -> N must be ASCII digits (missing, empty, signed,
+  fractional or repeated -> 400), clamped to 0...5000; 200
+  `{"app":"clacktile","quiet":<N>0>,"ms":N}` and the action `.quiet(N)`.
+  The page sends `ms=2500` every 1000 ms while visible and focused, and
+  `ms=0` when it is hidden, blurred or unloaded.
+* `OPTIONS` on either path -> 204 with `Access-Control-Allow-Methods: GET,
+  POST, OPTIONS`, `-Allow-Headers: Content-Type`, `-Max-Age: 600` (the
+  site's requests are CORS-simple; this answers Private Network Access
+  preflights).
+* Unknown path -> 404; known path, wrong method -> 405 with `Allow`.
+* Every response: `Cache-Control: no-store`, `Connection: close`,
+  `X-Content-Type-Options: nosniff`, JSON with `Content-Length` (204: no body,
+  no Content-Type, no Content-Length, per RFC 9110). Every response to an
+  allowed origin also carries `Access-Control-Allow-Origin: <origin>`,
+  `Vary: Origin`, `Access-Control-Allow-Private-Network: true`.
+
+Security model (any local process, and any web page through the browser,
+can try to connect):
+* **Loopback bind.** `requiredLocalEndpoint` 127.0.0.1 plus
+  `requiredInterfaceType .loopback`; `lsof` shows `127.0.0.1:41917`, never
+  `*:41917`. `allowLocalEndpointReuse = false`, so a port someone else holds
+  fails and the next one is tried; all three taken -> the bridge is off
+  (logged), the app is unaffected.
+* **Host check vs DNS rebinding.** Host must be exactly
+  `127.0.0.1:<bound port>` or `localhost:<bound port>` (case-insensitive),
+  else 403. A rebinding page (evil.example resolving to 127.0.0.1) sends
+  `Host: evil.example:41917`.
+* **Origin allowlist.** Origin is required and must be exactly
+  `https://clacktile.tirthjivani.in`, or `http://localhost` /
+  `http://127.0.0.1` with an optional 1-5 digit port (local preview). No
+  wildcards (`*.vercel.app` is refused), no `null`. A refused origin gets 403
+  with no `Access-Control-*` header at all, so the browser hides even the
+  status from the page, and no action is taken.
+* **Clamp and expiry.** One request can ask for at most 5 s of silence, and
+  quiet ends by itself when heartbeats stop (crashed tab, closed lid), so the
+  worst a forged request can do is mute key clicks for 5 s.
+* **Small strict parser.** Request line `METHOD SP /target SP HTTP/1.x`
+  (origin-form only); CRLF only; token header names, no obs-fold, no control
+  characters; header block <= 8192 bytes (431 above); `Content-Length` <= 1024
+  (413 above), body read and ignored; any `Transfer-Encoding` -> 400 (no
+  framing ambiguity, no smuggling); duplicate Host/Origin/Content-Length -> 400.
+  JSON is built by hand with full string escaping.
+* **Connection limits.** At most 8 open connections (extra ones are cancelled
+  on arrival), 2 s per connection from accept to close, at most
+  8192 + 1024 bytes read, one response, then close.
+* **Accept rate.** At most 5 new connections a second after a burst of 8: a
+  token bucket kept in `NWListener.newConnectionLimit`, topped up by a
+  one-shot refill on the server queue that runs only while the budget is not
+  full. At 0 Network.framework stops calling accept(), so further
+  connections wait in the kernel's listen backlog (128) or are dropped there
+  and never become NWConnections. The open-connection cap alone does not
+  bound memory (see Memory below). Under a flood the bridge stops answering
+  until the backlog of dead connections drains (about half a minute after
+  the flood ends); the app's memory stays bounded.
+
+Threading: `WebBridge` is pure (no sockets, clocks or threads), so the
+bench drives every rule and every partial-input cut point. The server owns a
+private serial queue (utility QoS, autorelease pool per work item): the
+listener, every connection, receive buffers, timeouts and its own
+`quietUntil` (for hello's `quiet`) live there. `start()`, `stop()`
+(idempotent), `boundPort` and both callbacks (`onReady(port?)`,
+`onQuiet(ms)`) are main-thread; every hop to main carries a session number
+so nothing queued before `stop()` is delivered after it.
+
+App side (`AppDelegate`): a server exists while sounds are enabled and
+`webBridge` is on; disabling sounds or quitting stops it. `onQuiet(ms > 0)`
+moves a monotonic deadline (`ProcessInfo.systemUptime + ms`), sets the gate's
+quiet bit on the first one, and arms one one-shot main-run-loop timer
+(`.common` mode) that, when it fires, re-arms if heartbeats moved the
+deadline or ends quiet otherwise. `ms == 0`, disabling sounds and stopping
+the server end quiet at once. The menu header reads "On · Quiet while the
+website plays"; the status item is refreshed when quiet starts and ends only.
+
+Memory: our per-connection state (one object, a <= 9 KB buffer, a timeout
+work item) is freed on close; the bench checks none is left open.
+Network.framework keeps a record of each closed connection (an
+`nw_association` with its path evaluator, ~7-9 KB) for about 30-45 s before
+freeing it (heap(1): ~2,500 after a burst, 0 a minute later). At one
+heartbeat a second that is a bounded ~0.3 MB while the page is open, gone
+shortly after it closes. The cache grows with the rate of accepted
+connections, refused ones included (403s, connections cancelled at the
+8-connection cap), not with how many are open: without the accept throttle a
+local flood of ~1,000 connections a second, refused origin on every one,
+took a test harness from 2 MB to ~100 MB, and ~45 MB stayed dirty minutes
+later (malloc keeps the freed small regions). With the throttle the cache is
+at most 5/s x ~45 s x ~7.5 KB, about 1.7 MB: the same harness flooded by 30
+client threads for 60 s went from 2.2 MB to 4.3 MB and stayed flat. The
+bench floods a default-rate server for 1.5 s and fails if it accepts more
+than its budget or grows by 1 MB or more.
 
 ### `Sources/ClacktileCore/Update` — self-updater
 `UpdateConfig.swift`, `UpdateFeed.swift`, `Updater.swift`, `BundleInstaller.swift`.
@@ -334,7 +449,8 @@ Latency submenus saved and maps a removed built-in id to the default.
 The menu (built once; opening it only updates titles, states and visibility):
 
 ```
-Clacktile   On · Creamy                         header (state + active sound)
+Clacktile   On · Creamy                         header (state + active sound,
+                                                or "On · Quiet while the website plays")
 Grant Input Monitoring… / Relaunch Clacktile    only while permission is missing
 (load / audio error line)                      only when something failed
 ✓ Sounds On                              ⌘E
@@ -383,8 +499,19 @@ memory and latency). Exit non-zero on any failed check.
   bank-generation tags: stale dropped, future deferred), a generated native
   pack through `PackLibrary.scan(in:)` / `load`, hostile packs (absurd CAF
   rates, garbage float samples, escaping symlinks, 1e300 ms slices, a corrupt
-  .ogg when ffmpeg is installed, cache sweep), the modifier state machine, and
-  the engine's offline path (trigger -> render -> bank retirement).
+  .ogg when ffmpeg is installed, cache sweep), the modifier state machine,
+  the engine's offline path (trigger -> render -> bank retirement), and the
+  website quiet bridge: every `WebBridge` rule (allowed and refused origins,
+  Host mismatches, preflight, hello JSON, the quiet clamp and its 400s,
+  404/405, size limits, framing, malformed lines, every partial-input cut
+  point, no `Access-Control-*` on refusals) plus a live `WebBridgeServer` on
+  an ephemeral 127.0.0.1 port spoken to over POSIX sockets (responses,
+  `onQuiet` on main with the clamped value, nothing on a LAN address, port
+  fallback and give-up, the 8-connection limit, the timeout, stop() and an
+  immediate rebind of the same port), then a server at the default accept
+  rate: a burst of 8 answered at once and 3 more paced at 5/s, and a 1.5 s
+  flood from 8 threads that must stay within the accept budget and grow the
+  footprint by less than 1 MB.
 * `--update-test`: the updater end to end on throwaway bundles and keys
   (feed parsing, URL policy, every rejection path, staging over `file://` and
   a local `python3 -m http.server`, the install helper's swap and rollback,

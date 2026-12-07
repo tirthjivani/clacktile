@@ -8,7 +8,19 @@
 //                      calls `engine.trigger` (wait-free, no allocation).
 //  * loadQueue       - renders a built-in profile or decodes a pack into a
 //                      transient SoundSet, then hops back to main.
+//  * web bridge      - WebBridgeServer's own serial queue (loopback HTTP for
+//                      the Clacktile website); it reports quiet requests on
+//                      the main queue, so everything here stays on main.
 //  * CoreAudio I/O   - inside AudioEngine/ClacktileDSP; never touched here.
+//
+// Website quiet handoff: while the Clacktile website's keyboard is on screen
+// it sends a heartbeat every second asking for 2.5 s of silence, so a
+// keystroke is heard once (from the page) instead of twice. Each heartbeat
+// moves a monotonic deadline forward; the gate's quiet bit is set when the
+// first one arrives and cleared when the deadline passes (one one-shot
+// timer, re-armed only when it fires early), when the page says ms=0, or
+// when sounds are switched off. The menu refreshes on those transitions
+// only, never per heartbeat.
 
 import AppKit
 import ClacktileCore
@@ -40,6 +52,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private(set) var needsInputPermission = false
     /// Last result of PackLibrary.scan(), in menu order.
     private(set) var packs: [PackInfo] = []
+    /// True while the Clacktile website asked for silence (its own keyboard
+    /// is on screen and focused). Keystrokes make no sound meanwhile.
+    private(set) var isWebQuiet = false
 
     var isEnabled: Bool { settings.enabled }
 
@@ -55,6 +70,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// mid-load keeps the user's intent (preview, error clearing, alert).
     private var pendingReason: LoadReason?
     private var permissionTimer: Timer?
+
+    /// Loopback listener for the website's quiet heartbeats; exists only
+    /// while sounds are enabled and the `webBridge` hidden setting is on.
+    private var webBridge: WebBridgeServer?
+    /// When the current website quiet window ends, in
+    /// ProcessInfo.systemUptime seconds (monotonic, so a clock change cannot
+    /// stretch or cut it). Meaningful only while isWebQuiet.
+    private var webQuietDeadline: TimeInterval = 0
+    /// One-shot timer that ends the quiet window; nil while not quiet.
+    private var webQuietTimer: Timer?
+    /// When `webQuietTimer` is due, in the same clock as the deadline.
+    private var webQuietTimerDue: TimeInterval = 0
 
     private enum LoadReason {
         case launch          // initial load
@@ -97,6 +124,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         updates?.stop()
         stopPermissionPolling()
+        stopWebBridge()
         gate.set(enabled: false, playOnRepeat: false)
         monitor?.stop()
         engine.stop()
@@ -142,11 +170,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if settings.enabled {
             startAudio()
             startInput()
+            startWebBridge()
         } else {
             // Close the gate first so no trigger is queued into an engine that
             // is about to stop (it would otherwise play stale on next start).
             gate.set(enabled: false, playOnRepeat: settings.playOnRepeat)
             stopPermissionPolling()
+            // Off means no listener either; this also ends any quiet window,
+            // so switching back on never starts out silent.
+            stopWebBridge()
             monitor.stop()
             engine.stop()
             needsInputPermission = false
@@ -261,6 +293,87 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         needsInputPermission = false
         stopPermissionPolling()
         menuController.refreshStatusItem()
+    }
+
+    // MARK: - Website quiet bridge
+    //
+    // The server lives on its own queue and calls back on main; this section
+    // only turns its requests into the gate's quiet bit. The deadline is
+    // kept here (not in the server) because the gate, the menu and the
+    // enabled state are all main-thread things.
+
+    private func startWebBridge() {
+        guard webBridge == nil, settings.webBridge else { return }
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
+        let server = WebBridgeServer(version: version)
+        server.onQuiet = { [weak self] ms in
+            self?.webQuietRequested(milliseconds: ms)
+        }
+        // No onReady: if every port is taken the app simply works without
+        // the handoff (the server logs why).
+        webBridge = server
+        server.start()
+    }
+
+    private func stopWebBridge() {
+        webBridge?.stop()
+        webBridge = nil
+        endWebQuiet()
+    }
+
+    /// Main queue, from WebBridgeServer: ms > 0 starts or extends the quiet
+    /// window to now + ms; 0 ends it.
+    private func webQuietRequested(milliseconds ms: Int) {
+        guard ms > 0, settings.enabled, webBridge != nil else {
+            endWebQuiet()
+            return
+        }
+        webQuietDeadline = ProcessInfo.processInfo.systemUptime + Double(ms) / 1000
+        // A heartbeat that moves the deadline later leaves the timer alone:
+        // when it fires it sees the new deadline and re-arms itself (no
+        // timer churn per heartbeat). Only a deadline earlier than the timer
+        // (a shorter request after a longer one) reschedules it now.
+        if webQuietTimer == nil || webQuietDeadline < webQuietTimerDue {
+            scheduleWebQuietTimer()
+        }
+        if !isWebQuiet {
+            isWebQuiet = true
+            gate.setQuiet(true)
+            menuController.refreshStatusItem()
+        }
+    }
+
+    private func scheduleWebQuietTimer() {
+        webQuietTimer?.invalidate()
+        let now = ProcessInfo.processInfo.systemUptime
+        let remaining = max(0.01, webQuietDeadline - now)
+        webQuietTimerDue = now + remaining
+        let timer = Timer(timeInterval: remaining, target: self, selector: #selector(webQuietTimerFired(_:)),
+                          userInfo: nil, repeats: false)
+        timer.tolerance = 0.1
+        // .common so quiet ends on time even while the menu is open.
+        RunLoop.main.add(timer, forMode: .common)
+        webQuietTimer = timer
+    }
+
+    @objc private func webQuietTimerFired(_ timer: Timer) {
+        guard timer === webQuietTimer else { return }
+        webQuietTimer = nil
+        if ProcessInfo.processInfo.systemUptime < webQuietDeadline {
+            scheduleWebQuietTimer()   // heartbeats moved the deadline
+        } else {
+            endWebQuiet()             // the page went away without saying so
+        }
+    }
+
+    private func endWebQuiet() {
+        webQuietTimer?.invalidate()
+        webQuietTimer = nil
+        webQuietDeadline = 0
+        guard isWebQuiet else { return }
+        isWebQuiet = false
+        gate.setQuiet(false)
+        menuController?.refreshStatusItem()
     }
 
     // MARK: - Sound loading

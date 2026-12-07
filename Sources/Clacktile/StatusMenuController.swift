@@ -2,7 +2,8 @@
 //
 // Few options on purpose:
 //
-//   Clacktile   On · Creamy
+//   Clacktile   On · Creamy        ("On · Quiet while the website plays" while
+//                                   the Clacktile website's keyboard has focus)
 //   Grant Input Monitoring… / Relaunch Clacktile     (only while needed)
 //   ✓ Sounds On                               ⌘E
 //   🔈 ───────●──── 🔊
@@ -259,6 +260,9 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         guard app.isEnabled else { return "Off" }
         if app.needsInputPermission { return "Needs Input Monitoring" }
         if app.engineErrorMessage != nil { return "No audio output" }
+        // The Clacktile website's keyboard is on screen and playing the
+        // sounds itself (WebBridgeServer heartbeats); keystrokes are silent.
+        if app.isWebQuiet { return "On · Quiet while the website plays" }
         let selectedName = app.displayName(for: app.settings.source)
         if app.isLoading { return "On · Loading \(selectedName)…" }
         return "On · " + (app.activeName ?? selectedName)

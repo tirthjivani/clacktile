@@ -16,7 +16,8 @@ let package = Package(
             path: "Sources/ClacktileDSP",
             cSettings: [.unsafeFlags(["-O3", "-ffast-math", "-fno-exceptions"])]
         ),
-        // Everything that is not UI: audio engine, synth, input, packs, settings model.
+        // Everything that is not UI: audio engine, synth, input, packs, settings model,
+        // updater, website quiet bridge.
         .target(
             name: "ClacktileCore",
             dependencies: ["ClacktileDSP"],
@@ -28,6 +29,7 @@ let package = Package(
                 .linkedFramework("AVFoundation"),
                 .linkedFramework("CoreGraphics"),
                 .linkedFramework("ApplicationServices"),
+                .linkedFramework("Network"),   // Web/WebBridgeServer: loopback listener for the website
             ]
         ),
         // The menu-bar app (AppKit only, no SwiftUI: keeps the resident footprint small).

@@ -27,6 +27,9 @@ public final class Settings {
     public static let defaultVolumeVariation: Float = 0.5
     public static let defaultKeyUpSounds = true
     public static let defaultPlayOnRepeat = false
+    /// Listen on 127.0.0.1 for the Clacktile website's "stay quiet" heartbeats
+    /// (Web/WebBridgeServer.swift).
+    public static let defaultWebBridge = true
 
     /// Bumped when stored values need a one-time migration (see `migrate()`).
     static let currentSchemaVersion = 2
@@ -45,6 +48,7 @@ public final class Settings {
         public static let spatialAudio = "spatialAudio"
         public static let randomizePitch = "randomizePitch"
         public static let bufferFrames = "bufferFrames"
+        public static let webBridge = "webBridge"
         static let requestedInputPermission = "inputPermission.requested"
         static let schemaVersion = "settingsVersion"
     }
@@ -67,6 +71,7 @@ public final class Settings {
             Key.spatialAudio: true,
             Key.randomizePitch: true,
             Key.bufferFrames: Int(Self.defaultBufferFrames),
+            Key.webBridge: Self.defaultWebBridge,
             Key.requestedInputPermission: false,
         ])
         migrate()
@@ -162,6 +167,15 @@ public final class Settings {
     /// Off: a real keyboard is silent while a key is held.
     public var playOnRepeat: Bool {
         defaults.bool(forKey: Key.playOnRepeat)
+    }
+
+    /// Whether the app answers the Clacktile website on 127.0.0.1 (ports
+    /// 41917-41919) so it can stay silent while the site's own keyboard is
+    /// on screen. Never reachable from the network; on by default.
+    /// `defaults write dev.clacktile.Clacktile webBridge -bool false` turns
+    /// it off (read at launch and whenever sounds are switched on).
+    public var webBridge: Bool {
+        defaults.bool(forKey: Key.webBridge)
     }
 
     /// I/O buffer size in frames; always one of `allowedBufferFrames`.
