@@ -189,8 +189,8 @@ function lengths(el, cs) {
   let user = 0;
   try {
     const d = el.localName === "path" ? el.getAttribute("d") || "" : "";
-    const subs = d.split(/(?=M)/);
-    if (subs.length > 1 && !/m/.test(d.slice(1))) {
+    const subs = d.split(/(?=[Mm])/);
+    if (subs.length > 1) {
       if (!scratch) {
         const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
         svg.setAttribute("aria-hidden", "true");
@@ -199,7 +199,17 @@ function lengths(el, cs) {
         svg.appendChild(scratch);
         document.body.appendChild(svg);
       }
-      for (const s of subs) { scratch.setAttribute("d", s); user = Math.max(user, scratch.getTotalLength()); }
+      // A relative move (an icon's "m") only means something after the
+      // subpaths before it, so those are kept, and their length taken off.
+      let path = "", before = 0;
+      for (const s of subs) {
+        if (s[0] === "M") { path = ""; before = 0; }
+        path += s;
+        scratch.setAttribute("d", path);
+        const total = scratch.getTotalLength();
+        user = Math.max(user, total - before);
+        before = total;
+      }
     } else user = el.getTotalLength();
   } catch (_) { return null; }
   if (!(user > 0.5)) return null;
