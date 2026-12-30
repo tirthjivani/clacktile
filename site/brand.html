@@ -7,6 +7,16 @@
 <meta name="description" content="How Clacktile looks, moves and speaks: mark, line, colour, type, motion and voice.">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#1f1f1f">
+<script>
+// The theme picked last time, before the first paint (assets/js/theme.js).
+try {
+  if (localStorage.getItem("appearance") === "light") {
+    document.documentElement.classList.add("light");
+    document.querySelector('meta[name="theme-color"]').content = "#f7f7f7";
+    document.querySelector('meta[name="color-scheme"]').content = "light";
+  }
+} catch (_) {}
+</script>
 <link rel="canonical" href="https://clacktile.tirthjivani.in/brand.html">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Clacktile">
@@ -23,6 +33,7 @@
 <link rel="stylesheet" href="assets/css/site.css">
 <link rel="stylesheet" href="assets/css/brand.css">
 <script>document.documentElement.classList.add("js")</script>
+<script type="module" src="assets/js/theme.js"></script>
 <script type="module" src="assets/js/brand.js"></script>
 <script type="module">if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) import("./tools/agentation.js");</script>
 </head>
@@ -46,7 +57,10 @@
         <li><a href="#voice">Voice</a></li>
       </ul>
     </nav>
-    <div class="nav-end"><a class="btn btn-small btn-ghost" href="./">Back to site</a></div>
+    <div class="nav-end">
+      <button type="button" class="theme-btn" data-theme-btn aria-label="Dark mode" aria-pressed="true"><svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.966A6.5 6.5 0 1 1 12.035 3H12a9 9 0 1 0 9 9z"/></svg><svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 23v-1m-7.778-2.222.707-.707M1 12h1m2.222-7.778.707.707M12 2V1m7.071 3.929.707-.707M22 12h1m-3.929 7.071.707.707M18 12a6 6 0 1 1-12 0 6 6 0 0 1 12 0Z"/></svg></button>
+      <a class="btn btn-small btn-ghost" href="./">Back to site</a>
+    </div>
   </div>
 </header>
 

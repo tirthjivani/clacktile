@@ -537,7 +537,7 @@ async function drawWave(svg, id) {
   const defs = svgEl("defs", {}, svg);
   if (!document.getElementById("wave-hatch")) {
     const pat = svgEl("pattern", { id: "wave-hatch", width: 4, height: 4, patternUnits: "userSpaceOnUse", patternTransform: "rotate(60)" }, defs);
-    svgEl("line", { x1: 0, y1: 0, x2: 0, y2: 4, stroke: "rgba(255,255,255,.16)", "stroke-width": 1 }, pat);
+    svgEl("line", { x1: 0, y1: 0, x2: 0, y2: 4, class: "wave-line", "stroke-width": 1 }, pat);
   }
   svgEl("path", { class: "base", d: `M0 ${mid}H${W}` }, svg);
   for (const x of [0, W / 2, W]) svgEl("path", { class: "tick", d: `M${x} ${H - 2}V${H + 2}` }, svg);

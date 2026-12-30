@@ -165,11 +165,11 @@ for (const [name, press] of [["mark", 0], ["mark-light", 0], ["mark-small", 0]])
 {
   const host = $("[data-roles]");
   const roles = [
-    ["lo", "#343434", "Receding", "Guides and inner details."],
-    ["mid", "#575757", "Ordinary", "Most lines: ridges, walls, construction."],
-    ["edge", "#8a8a8a", "Silhouette", "Outlines against the ground."],
-    ["hi", "#f0f0f0", "Lit", "Only what is touched or active."],
-    ["grid", "rgba(255,255,255,.085)", "Grid", "The isometric lattice. Every 4th line is stronger."],
+    ["lo", "var(--lo)", "Receding", "Guides and inner details."],
+    ["mid", "var(--mid)", "Ordinary", "Most lines: ridges, walls, construction."],
+    ["edge", "var(--edge)", "Silhouette", "Outlines against the ground."],
+    ["hi", "var(--hi)", "Lit", "Only what is touched or active."],
+    ["grid", "var(--grid-major)", "Grid", "The isometric lattice. Every 4th line is stronger."],
   ];
   for (const [key, color, name, use] of roles) {
     const row = document.createElement("div");
@@ -203,7 +203,7 @@ for (const [name, press] of [["mark", 0], ["mark-light", 0], ["mark-small", 0]])
   fit(svg, cam, cube(-0.4, -0.4, 2.6, 2.2, 0, 0.8), 14, { l: 190, r: 190, t: 40 });
   const defs = el("defs", {}, svg);
   const pat = el("pattern", { id: "an-hatch", width: 4, height: 4, patternUnits: "userSpaceOnUse", patternTransform: "rotate(-30)" }, defs);
-  el("line", { x1: 0, y1: 0, x2: 0, y2: 4, stroke: "rgba(0,0,0,.6)", "stroke-width": 1.2 }, pat);
+  el("line", { x1: 0, y1: 0, x2: 0, y2: 4, class: "an-line", "stroke-width": 1.2 }, pat);
   const foot = roundRect(0, 0, 2, 2, 0.2);
   el("path", { class: "f-shadow", d: pathOf(hull(projectRing(cam, foot, 0).concat(projectRing(cam, foot.map(([x, y]) => [x + 0.4, y + 0.6]), 0)))) }, svg);
   const b = block(cam, { x0: 0, y0: 0, x1: 2, y1: 2, z0: 0, h: 0.7, r: 0.22, rTop: 0.18, taper: 0.22, dish: 0.16 });

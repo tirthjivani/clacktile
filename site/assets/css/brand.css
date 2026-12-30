@@ -18,6 +18,8 @@
 .brand-page .light .m-body { fill: #f4f4f4; stroke: #1c1c1c; }
 .brand-page .light .m-top { fill: #e6e6e6; stroke: #1c1c1c; }
 .brand-page .light .m-line, .brand-page .light .m-dish { stroke: #1c1c1c; }
+/* "On graphite" stays on graphite when the page itself is light. */
+html.light .mark-tile.dark { --bg: #1f1f1f; --plate: #262626; --plate-lit: #3c3c3c; --hi: #f0f0f0; --text: #ededed; --text-3: #8a8a8a; color: var(--text); }
 
 /* Generic figure faces. */
 .brand-page .f-body { fill: var(--plate); stroke: var(--edge); stroke-width: 1.2; }
@@ -26,6 +28,8 @@
 .brand-page .f-ridge { stroke: var(--mid); stroke-width: 1.1; }
 .brand-page .f-dish { stroke: var(--lo); stroke-width: 1.1; }
 .brand-page svg path.f-shadow { fill: url(#an-hatch); stroke: none; }
+.an-line { stroke: rgba(0, 0, 0, 0.6); }
+html.light .an-line { stroke: rgba(0, 0, 0, 0.3); }
 
 /* Hero */
 .b-hero { position: relative; padding: clamp(40px, 7vw, 96px) 0 clamp(48px, 7vw, 96px); overflow: hidden; }
